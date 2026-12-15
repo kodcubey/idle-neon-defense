@@ -348,8 +348,7 @@ UI: “estimated” etiketi zorunludur.
 
 ## 4) JSON Config Taslağı
 
-- Kaynak: [src/neonGrid/config/neonGrid.config.json](../src/neonGrid/config/neonGrid.config.json)
-- Uygulama: [src/neonGrid/config/defaultConfig.ts](../src/neonGrid/config/defaultConfig.ts)
+Tek kaynak (single source of truth): src/neonGrid/config/defaultConfig.ts
 
 ---
 

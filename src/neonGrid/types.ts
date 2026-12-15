@@ -87,6 +87,8 @@ export type EnemyTypeDef = {
   id: string
   nameTR: string
   color: string
+  // Polygon sides used for rendering (0 = circle).
+  sides: number
   hpMult: number
   armorMult: number
   baseSpeed: number
@@ -96,12 +98,21 @@ export type GameConfig = {
   version: number
   ui: {
     palette: {
+      // Page background color.
       bg: string
+      // Translucent panel surface used by HUD panels/cards.
       panelRGBA: string
-      neonCyan: string
-      neonMagenta: string
-      neonLime: string
+      // Player side: base tower, bullets, grid, range ring, base zone, primary buttons, focus.
+      player: string
+      // Special/meta: skill cards, special effects, meta progression (Skill Pts, Palladium).
+      special: string
+      // Rewards: gold, crits, kill-reward effects, muzzle pulse.
+      reward: string
+      // Positive/affordable states: shields, drone, "no penalty".
+      success: string
+      // Damage taken, escapes, warnings.
       danger: string
+      // Primary text color.
       text: string
     }
     tipsTR: string[]
@@ -175,11 +186,6 @@ export type GameConfig = {
     goldWaveK: number
     p0: number
     pointsGrowthPer10: number
-    // Meta currency (Paladyum): deterministic *per-kill* drop chance scalar.
-    // We convert the base per-wave points baseline into a per-kill chance so that:
-    //   E[Paladyum per wave] ~= paladyumDropRate * basePointsPerWave
-    // Example: 0.01 means ~1% of the previous per-wave Paladyum income.
-    paladyumDropRate: number
 
     // Escapes
     enableEscapeDamage: boolean

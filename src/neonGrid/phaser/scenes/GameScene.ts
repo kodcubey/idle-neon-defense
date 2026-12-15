@@ -20,6 +20,7 @@ export class GameScene extends Phaser.Scene {
 
   private hiddenAtUTC: number | null = null
 
+  private enemySides = new Map<string, number>()
   private prevEnemyHP = new Map<number, number>()
   private prevEnemyAlive = new Map<number, boolean>()
   private enemyHitFx = new Map<number, { untilSec: number; crit: boolean }>()
@@ -69,6 +70,7 @@ export class GameScene extends Phaser.Scene {
 
     this.cfg = bridge.cfg
     this.onSimPublic = bridge.onSimPublic
+    this.enemySides = new Map(this.cfg.enemies.types.map((t) => [t.id, t.sides]))
 
     this.fixedDt = 1 / this.cfg.sim.tickHz
 
@@ -242,15 +244,16 @@ export class GameScene extends Phaser.Scene {
 
     // Background grid
     const pal = this.cfg.ui.palette
-    const cyan = hexTo0x(pal.neonCyan)
-    const magenta = hexTo0x(pal.neonMagenta)
-    const lime = hexTo0x(pal.neonLime)
+    const player = hexTo0x(pal.player)
+    const special = hexTo0x(pal.special)
+    const success = hexTo0x(pal.success)
+    const reward = hexTo0x(pal.reward)
     const text = hexTo0x(pal.text)
     const danger = hexTo0x(pal.danger)
     const bg = hexTo0x(pal.bg)
 
     const gridAlpha = reduceFx ? 0.055 : 0.05 + 0.02 * (0.5 + 0.5 * Math.sin(this.vTimeSec * 0.65))
-    this.gfx.lineStyle(1, cyan, gridAlpha)
+    this.gfx.lineStyle(1, player, gridAlpha)
     const grid = 48
     for (let x = 0; x <= w; x += grid) this.gfx.lineBetween(x, 0, x, h)
     for (let y = 0; y <= h; y += grid) this.gfx.lineBetween(0, y, w, y)
@@ -258,23 +261,23 @@ export class GameScene extends Phaser.Scene {
     if (!reduceFx) {
       // Subtle secondary glow grid.
       const gridAlpha2 = 0.015 + 0.02 * (0.5 + 0.5 * Math.sin(this.vTimeSec * 0.9 + 1.3))
-      this.gfx.lineStyle(2, magenta, gridAlpha2)
+      this.gfx.lineStyle(2, special, gridAlpha2)
       for (let x = 0; x <= w; x += grid * 2) this.gfx.lineBetween(x, 0, x, h)
       for (let y = 0; y <= h; y += grid * 2) this.gfx.lineBetween(0, y, w, y)
     }
 
     // Arena bounds (full width/height playfield)
     const b = pub.arena.bounds
-    this.gfx.lineStyle(2, cyan, 0.14)
+    this.gfx.lineStyle(2, player, 0.14)
     this.gfx.strokeRect(b.left, b.top, b.right - b.left, b.bottom - b.top)
 
     // Base zone (escape trigger)
     const half = pub.arena.baseHalfSize
     const basePulse = reduceFx ? 0 : 0.7 + 0.3 * Math.sin(this.vTimeSec * 1.1)
-    this.gfx.lineStyle(2, magenta, 0.16 + 0.06 * basePulse)
+    this.gfx.lineStyle(2, player, 0.16 + 0.06 * basePulse)
     this.gfx.strokeCircle(pub.arena.center.x, pub.arena.center.y, half)
     if (!reduceFx) {
-      this.fx.lineStyle(2, magenta, 0.07)
+      this.fx.lineStyle(2, player, 0.07)
       this.fx.strokeCircle(pub.arena.center.x, pub.arena.center.y, half + 4 + 4 * (0.5 + 0.5 * Math.sin(this.vTimeSec * 1.7)))
     }
 
@@ -282,7 +285,7 @@ export class GameScene extends Phaser.Scene {
     const towerBob = reduceFx ? 0 : 0.8 * Math.sin(this.vTimeSec * 2.2)
     const towerX = pub.tower.pos.x
     const towerY = pub.tower.pos.y + towerBob
-    this.drawTower({ x: towerX, y: towerY, t: this.vTimeSec, reduceFx, cyan, magenta, lime, text })
+    this.drawTower({ x: towerX, y: towerY, t: this.vTimeSec, reduceFx, player, special, reward, text })
 
     const skillCardsEquipped = (pub.state as any).skillCardsEquipped as Record<number, string | null> | undefined
     const hasCard = (id: string) => !!skillCardsEquipped && (skillCardsEquipped[1] === id || skillCardsEquipped[2] === id || skillCardsEquipped[3] === id)
@@ -291,31 +294,31 @@ export class GameScene extends Phaser.Scene {
     if (!reduceFx && hasCard('SC_SHIELD_DOME')) {
       const pulse = 0.5 + 0.5 * Math.sin(this.vTimeSec * 1.35)
       const r = pub.arena.baseHalfSize + 30 + 8 * pulse
-      this.fx.lineStyle(4, cyan, 0.14)
+      this.fx.lineStyle(4, player, 0.14)
       this.fx.strokeCircle(pub.arena.center.x, pub.arena.center.y, r)
-      this.fx.lineStyle(3, magenta, 0.10)
+      this.fx.lineStyle(3, special, 0.10)
       this.fx.strokeCircle(pub.arena.center.x, pub.arena.center.y, r * 0.86)
-      this.fx.lineStyle(2, cyan, 0.07)
+      this.fx.lineStyle(2, player, 0.07)
       this.fx.strokeCircle(pub.arena.center.x, pub.arena.center.y, r * 1.08)
-      this.fx.fillStyle(cyan, 0.020)
+      this.fx.fillStyle(player, 0.020)
       this.fx.fillCircle(pub.arena.center.x, pub.arena.center.y, r * 0.84)
     }
 
     if (!reduceFx && hasCard('SC_WALL_FIELD')) {
       const rr = Math.max(40, Math.min(pub.tower.range * 0.65, pub.tower.range))
       const a = 0.10 + 0.06 * (0.5 + 0.5 * Math.sin(this.vTimeSec * 0.9 + 0.7))
-      this.gfx.lineStyle(3, cyan, a)
+      this.gfx.lineStyle(3, player, a)
       this.gfx.strokeCircle(towerX, towerY, rr)
-      this.fx.lineStyle(2, magenta, 0.05 + 0.02 * (0.5 + 0.5 * Math.sin(this.vTimeSec * 1.6)))
+      this.fx.lineStyle(2, special, 0.05 + 0.02 * (0.5 + 0.5 * Math.sin(this.vTimeSec * 1.6)))
       this.fx.strokeCircle(towerX, towerY, rr + 10)
     }
 
     if (!reduceFx && hasCard('SC_SPIN_SWORD')) {
       const r = 72
       const phase = this.vTimeSec * 2.2
-      this.fx.lineStyle(3, lime, 0.12)
+      this.fx.lineStyle(3, success, 0.12)
       this.fx.strokeCircle(towerX, towerY, r)
-      this.fx.lineStyle(2, magenta, 0.06)
+      this.fx.lineStyle(2, special, 0.06)
       this.fx.strokeCircle(towerX, towerY, r * 0.86)
       for (let i = 0; i < 3; i++) {
         const a0 = phase + i * (Math.PI * 2) / 3
@@ -324,9 +327,9 @@ export class GameScene extends Phaser.Scene {
         const y0 = towerY + Math.sin(a0) * r
         const x1 = towerX + Math.cos(a1) * (r + 10)
         const y1 = towerY + Math.sin(a1) * (r + 10)
-        this.fx.lineStyle(6, lime, 0.08)
+        this.fx.lineStyle(6, success, 0.08)
         this.fx.lineBetween(x0, y0, x1, y1)
-        this.fx.lineStyle(2, cyan, 0.05)
+        this.fx.lineStyle(2, player, 0.05)
         this.fx.lineBetween(x0, y0, x1, y1)
       }
     }
@@ -338,11 +341,11 @@ export class GameScene extends Phaser.Scene {
       const x = towerX + ox
       const y = towerY + oy
       const p = 0.5 + 0.5 * Math.sin(this.vTimeSec * 6.5)
-      this.fx.lineStyle(3, magenta, 0.14)
+      this.fx.lineStyle(3, special, 0.14)
       this.fx.strokeCircle(x, y, 9 + 2 * p)
-      this.fx.lineStyle(2, cyan, 0.10)
+      this.fx.lineStyle(2, player, 0.10)
       this.fx.strokeCircle(x, y, 16 + 3 * (1 - p))
-      this.fx.fillStyle(magenta, 0.03)
+      this.fx.fillStyle(special, 0.03)
       this.fx.fillCircle(x, y, 7)
     }
 
@@ -350,9 +353,9 @@ export class GameScene extends Phaser.Scene {
     if (!reduceFx && hasCard('SC_UZI_SPRAY')) {
       const p = 0.5 + 0.5 * Math.sin(this.vTimeSec * 7.0)
       const r = 24 + 8 * (1 - p)
-      this.fx.lineStyle(3, magenta, 0.10 + 0.05 * p)
+      this.fx.lineStyle(3, special, 0.10 + 0.05 * p)
       this.fx.strokeCircle(towerX, towerY, r)
-      this.fx.lineStyle(2, cyan, 0.06)
+      this.fx.lineStyle(2, player, 0.06)
       this.fx.strokeCircle(towerX, towerY, r + 10)
     }
 
@@ -364,9 +367,9 @@ export class GameScene extends Phaser.Scene {
         const a = phase + (i * Math.PI * 2) / 3
         const x = towerX + Math.cos(a) * r
         const y = towerY + Math.sin(a) * r
-        this.fx.fillStyle(cyan, 0.06)
+        this.fx.fillStyle(player, 0.06)
         this.fx.fillCircle(x, y, 4.2)
-        this.fx.fillStyle(magenta, 0.03)
+        this.fx.fillStyle(special, 0.03)
         this.fx.fillCircle(x, y, 7.5)
       }
     }
@@ -381,9 +384,9 @@ export class GameScene extends Phaser.Scene {
         const y0 = towerY + Math.sin(a) * rr
         const x1 = towerX + Math.cos(a + 0.35) * (rr + 10)
         const y1 = towerY + Math.sin(a + 0.35) * (rr + 10)
-        this.fx.lineStyle(4, lime, 0.08)
+        this.fx.lineStyle(4, success, 0.08)
         this.fx.lineBetween(x0, y0, x1, y1)
-        this.fx.lineStyle(2, cyan, 0.04)
+        this.fx.lineStyle(2, player, 0.04)
         this.fx.lineBetween(x0, y0, x1, y1)
       }
     }
@@ -392,7 +395,7 @@ export class GameScene extends Phaser.Scene {
     if (!reduceFx && hasCard('SC_FREEZE_PULSE')) {
       const p = 0.5 + 0.5 * Math.sin(this.vTimeSec * 1.9 + 0.8)
       const r = pub.tower.range * 0.28 + 18 + 10 * p
-      this.fx.lineStyle(2, cyan, 0.04 + 0.03 * p)
+      this.fx.lineStyle(2, player, 0.04 + 0.03 * p)
       this.fx.strokeCircle(towerX, towerY, r)
     }
 
@@ -400,7 +403,7 @@ export class GameScene extends Phaser.Scene {
     if (!reduceFx && hasCard('SC_MINE_GRID')) {
       const p = 0.5 + 0.5 * Math.sin(this.vTimeSec * 2.2)
       const r = 22 + 10 * p
-      this.fx.lineStyle(2, lime, 0.05 + 0.03 * p)
+      this.fx.lineStyle(2, success, 0.05 + 0.03 * p)
       this.fx.strokeCircle(towerX, towerY, r)
     }
 
@@ -417,13 +420,13 @@ export class GameScene extends Phaser.Scene {
       }
       if (best) {
         const k = 0.5 + 0.5 * Math.sin(this.vTimeSec * 12.5)
-        this.fx.lineStyle(10, magenta, 0.035 + 0.03 * k)
+        this.fx.lineStyle(10, special, 0.035 + 0.03 * k)
         this.fx.lineBetween(towerX, towerY, best.e.x, best.e.y)
-        this.fx.lineStyle(4, cyan, 0.06)
+        this.fx.lineStyle(4, player, 0.06)
         this.fx.lineBetween(towerX, towerY, best.e.x, best.e.y)
-        this.fx.lineStyle(2, lime, 0.03)
+        this.fx.lineStyle(2, success, 0.03)
         this.fx.lineBetween(towerX, towerY, best.e.x, best.e.y)
-        this.fx.fillStyle(magenta, 0.04)
+        this.fx.fillStyle(special, 0.04)
         this.fx.fillCircle(best.e.x, best.e.y, 14 + 10 * k)
 
         // Impact spark petals (deterministic) around the target.
@@ -437,9 +440,9 @@ export class GameScene extends Phaser.Scene {
           const y0 = best.e.y + Math.sin(a) * r0
           const x1 = best.e.x + Math.cos(a) * r1
           const y1 = best.e.y + Math.sin(a) * r1
-          this.fx.lineStyle(3, magenta, 0.08)
+          this.fx.lineStyle(3, special, 0.08)
           this.fx.lineBetween(x0, y0, x1, y1)
-          this.fx.lineStyle(2, cyan, 0.05)
+          this.fx.lineStyle(2, player, 0.05)
           this.fx.lineBetween(x0, y0, x1, y1)
         }
       }
@@ -450,17 +453,17 @@ export class GameScene extends Phaser.Scene {
     if (!reduceFx && sr) {
       if (sr.adrenalActive) {
         const p = 0.5 + 0.5 * Math.sin(this.vTimeSec * 3.6)
-        this.fx.lineStyle(3, lime, 0.08 + 0.04 * p)
+        this.fx.lineStyle(3, success, 0.08 + 0.04 * p)
         this.fx.strokeCircle(towerX, towerY, 30 + 10 * (1 - p))
       }
       if (sr.tacticalActive) {
         const p = 0.5 + 0.5 * Math.sin(this.vTimeSec * 2.4 + 1)
-        this.fx.lineStyle(2, cyan, 0.05 + 0.03 * p)
+        this.fx.lineStyle(2, player, 0.05 + 0.03 * p)
         this.fx.strokeCircle(towerX, towerY, pub.tower.range + 10 + 10 * p)
       }
       if (sr.guardChargeReady) {
         const p = 0.5 + 0.5 * Math.sin(this.vTimeSec * 5.2)
-        this.fx.lineStyle(2, cyan, 0.06 + 0.04 * p)
+        this.fx.lineStyle(2, player, 0.06 + 0.04 * p)
         this.fx.strokeCircle(towerX, towerY, 20 + 6 * p)
       }
 
@@ -470,7 +473,7 @@ export class GameScene extends Phaser.Scene {
         const r = pub.arena.baseHalfSize + 14
         for (let i = 0; i < Math.min(2, charges); i++) {
           const a0 = this.vTimeSec * 1.1 + i * Math.PI
-          this.fx.lineStyle(4, magenta, 0.06)
+          this.fx.lineStyle(4, special, 0.06)
           this.fx.beginPath()
           this.fx.arc(pub.arena.center.x, pub.arena.center.y, r, a0, a0 + 1.25)
           this.fx.strokePath()
@@ -502,9 +505,9 @@ export class GameScene extends Phaser.Scene {
     if (!reduceFx && this.vTimeSec < this.towerPulseUntilSec) {
       const k = clamp01((this.towerPulseUntilSec - this.vTimeSec) / 0.14)
       const r = 16 + (1 - k) * 26
-      this.fx.lineStyle(2, lime, 0.10 * k)
+      this.fx.lineStyle(2, success, 0.10 * k)
       this.fx.strokeCircle(towerX, towerY, r)
-      this.fx.lineStyle(2, cyan, 0.06 * k)
+      this.fx.lineStyle(2, player, 0.06 * k)
       this.fx.strokeCircle(towerX, towerY, r * 0.72)
     }
 
@@ -517,9 +520,9 @@ export class GameScene extends Phaser.Scene {
     const y0 = pub.tower.pos.y - 18
     this.gfx.fillStyle(bg, 0.65)
     this.gfx.fillRoundedRect(x0, y0, barW, barH, 3)
-    this.gfx.lineStyle(1, cyan, 0.22)
+    this.gfx.lineStyle(1, player, 0.22)
     this.gfx.strokeRoundedRect(x0, y0, barW, barH, 3)
-    this.gfx.fillStyle(lime, 0.85)
+    this.gfx.fillStyle(success, 0.85)
     this.gfx.fillRoundedRect(x0 + 1, y0 + 1, Math.max(0, (barW - 2) * hpPct), barH - 2, 2)
 
     // Base damage feedback (very subtle).
@@ -542,7 +545,7 @@ export class GameScene extends Phaser.Scene {
       const r2 = b * 0.9 + (1 - k) * 70
       this.fx.lineStyle(3, danger, 0.16 * k)
       this.fx.strokeCircle(pub.arena.center.x, pub.arena.center.y, r1)
-      this.fx.lineStyle(2, magenta, 0.08 * k)
+      this.fx.lineStyle(2, special, 0.08 * k)
       this.fx.strokeCircle(pub.arena.center.x, pub.arena.center.y, r2)
       this.fx.fillStyle(danger, 0.020 * k)
       this.fx.fillCircle(pub.arena.center.x, pub.arena.center.y, r2)
@@ -554,12 +557,12 @@ export class GameScene extends Phaser.Scene {
 
     // Range ring (subtle)
     const rangeAlpha = reduceFx ? 0.16 : 0.12 + 0.06 * (0.5 + 0.5 * Math.sin(this.vTimeSec * 1.15))
-    this.gfx.lineStyle(1, magenta, rangeAlpha)
+    this.gfx.lineStyle(1, player, rangeAlpha)
     this.gfx.strokeCircle(towerX, towerY, pub.tower.range)
 
     // Projectiles
     if (pub.projectiles.length > 0) {
-      this.gfx.fillStyle(cyan, 0.9)
+      this.gfx.fillStyle(player, 0.9)
       let shotThisFrame = false
       let critShotThisFrame = false
       for (const p of pub.projectiles) {
@@ -597,8 +600,8 @@ export class GameScene extends Phaser.Scene {
 
         const kind = (p as any).kind as string | undefined
         const isCrit = p.damageMult > 1.000001
-        const base = kind === 'UZI' ? magenta : kind === 'DRONE' ? lime : cyan
-        const c = isCrit ? lime : base
+        const base = kind === 'UZI' ? special : kind === 'DRONE' ? success : player
+        const c = isCrit ? reward : base
 
         if (!reduceFx && prev && wasAlive) {
           // Directional additive trail (thicker for crits).
@@ -617,7 +620,7 @@ export class GameScene extends Phaser.Scene {
             const nx = -dy * inv
             const ny = dx * inv
             const off = isCrit ? 2.2 : 1.8
-            this.fx.lineStyle(isCrit ? 3 : 2, magenta, 0.07 * a)
+            this.fx.lineStyle(isCrit ? 3 : 2, special, 0.07 * a)
             this.fx.lineBetween(prev.x + nx * off, prev.y + ny * off, p.x + nx * off, p.y + ny * off)
             this.fx.lineBetween(prev.x - nx * off, prev.y - ny * off, p.x - nx * off, p.y - ny * off)
           }
@@ -683,13 +686,13 @@ export class GameScene extends Phaser.Scene {
 
         const k = clamp01(1 - age / dur)
         const kind = fx.kind
-        const baseC = kind === 'UZI' ? magenta : kind === 'DRONE' ? lime : cyan
-        const c = fx.crit ? lime : baseC
+        const baseC = kind === 'UZI' ? special : kind === 'DRONE' ? success : player
+        const c = fx.crit ? reward : baseC
         const r = (fx.crit ? 6 : 5) + age * (fx.crit ? 90 : 70)
 
         this.fx.lineStyle(fx.crit ? 3 : 2, c, 0.16 * k)
         this.fx.strokeCircle(fx.x, fx.y, r)
-        this.fx.lineStyle(2, magenta, 0.06 * k)
+        this.fx.lineStyle(2, special, 0.06 * k)
         this.fx.strokeCircle(fx.x, fx.y, r * 0.62)
         this.fx.fillStyle(c, 0.03 * k)
         this.fx.fillCircle(fx.x, fx.y, r * 0.35)
@@ -698,7 +701,7 @@ export class GameScene extends Phaser.Scene {
         if (kind === 'UZI') {
           // Micro "X" slashes.
           const rr = 10 + (1 - k) * 26
-          this.fx.lineStyle(3, magenta, 0.10 * k)
+          this.fx.lineStyle(3, special, 0.10 * k)
           this.fx.lineBetween(fx.x - rr, fx.y - rr, fx.x + rr, fx.y + rr)
           this.fx.lineBetween(fx.x - rr, fx.y + rr, fx.x + rr, fx.y - rr)
         } else if (kind === 'DRONE') {
@@ -711,7 +714,7 @@ export class GameScene extends Phaser.Scene {
           const y1 = fx.y + Math.sin(a0 + 2.09) * rr
           const x2 = fx.x + Math.cos(a0 + 4.18) * rr
           const y2 = fx.y + Math.sin(a0 + 4.18) * rr
-          this.fx.lineStyle(3, lime, 0.10 * k)
+          this.fx.lineStyle(3, success, 0.10 * k)
           this.fx.lineBetween(x0, y0, x1, y1)
           this.fx.lineBetween(x1, y1, x2, y2)
           this.fx.lineBetween(x2, y2, x0, y0)
@@ -734,7 +737,7 @@ export class GameScene extends Phaser.Scene {
 
           this.fx.lineStyle(fx.crit ? 3 : 2, c, (fx.crit ? 0.13 : 0.11) * k)
           this.fx.lineBetween(x0, y0, x1, y1)
-          this.fx.lineStyle(2, magenta, 0.05 * k)
+          this.fx.lineStyle(2, special, 0.05 * k)
           this.fx.lineBetween(x0, y0, x1, y1)
         }
       }
@@ -756,7 +759,7 @@ export class GameScene extends Phaser.Scene {
 
         if (fx.kind === 'LIGHTNING_ARC' || fx.kind === 'RICOCHET') {
           const isRic = fx.kind === 'RICOCHET'
-          const c = fx.kind === 'LIGHTNING_ARC' ? cyan : lime
+          const c = fx.kind === 'LIGHTNING_ARC' ? player : success
           const rays = isRic ? 6 : 7
           const dx = fx.x1 - fx.x0
           const dy = fx.y1 - fx.y0
@@ -777,15 +780,15 @@ export class GameScene extends Phaser.Scene {
               const y0 = fx.y0 + dy * t0
               const x1 = fx.x0 + dx * Math.min(1, t1)
               const y1 = fx.y0 + dy * Math.min(1, t1)
-              this.fx.lineStyle(8, lime, 0.050 * k)
+              this.fx.lineStyle(8, success, 0.050 * k)
               this.fx.lineBetween(x0, y0, x1, y1)
-              this.fx.lineStyle(3, cyan, 0.045 * k)
+              this.fx.lineStyle(3, player, 0.045 * k)
               this.fx.lineBetween(x0, y0, x1, y1)
             }
           } else {
             this.fx.lineStyle(9, c, 0.055 * k)
             this.fx.lineBetween(fx.x0, fx.y0, fx.x1, fx.y1)
-            this.fx.lineStyle(4, magenta, 0.08 * k)
+            this.fx.lineStyle(4, special, 0.08 * k)
             this.fx.lineBetween(fx.x0, fx.y0, fx.x1, fx.y1)
           }
 
@@ -805,7 +808,7 @@ export class GameScene extends Phaser.Scene {
             }
 
             // Extra branching filament for "bigger" lightning.
-            this.fx.lineStyle(2, cyan, 0.12 * k)
+            this.fx.lineStyle(2, player, 0.12 * k)
             let bx = fx.x0
             let by = fx.y0
             for (let i = 1; i <= rays; i++) {
@@ -834,7 +837,7 @@ export class GameScene extends Phaser.Scene {
               const y0 = fx.y1 + Math.sin(a) * rr0
               const x1 = fx.x1 + Math.cos(a) * rr1
               const y1 = fx.y1 + Math.sin(a) * rr1
-              this.fx.lineStyle(3, lime, 0.08 * k)
+              this.fx.lineStyle(3, success, 0.08 * k)
               this.fx.lineBetween(x0, y0, x1, y1)
             }
           }
@@ -844,11 +847,11 @@ export class GameScene extends Phaser.Scene {
           this.fx.fillRect(0, 0, w, h)
         } else if (fx.kind === 'MINE_BLAST') {
           const r = fx.r + (1 - k) * 140
-          this.fx.lineStyle(4, lime, 0.20 * k)
+          this.fx.lineStyle(4, success, 0.20 * k)
           this.fx.strokeCircle(fx.x, fx.y, r)
-          this.fx.lineStyle(3, magenta, 0.14 * k)
+          this.fx.lineStyle(3, special, 0.14 * k)
           this.fx.strokeCircle(fx.x, fx.y, r * 0.66)
-          this.fx.fillStyle(lime, 0.035 * k)
+          this.fx.fillStyle(success, 0.035 * k)
           this.fx.fillCircle(fx.x, fx.y, r * 0.52)
 
           // Debris rays.
@@ -862,21 +865,21 @@ export class GameScene extends Phaser.Scene {
             const y0 = fx.y + Math.sin(a) * rr0
             const x1 = fx.x + Math.cos(a) * rr1
             const y1 = fx.y + Math.sin(a) * rr1
-            this.fx.lineStyle(3, lime, 0.06 * k)
+            this.fx.lineStyle(3, success, 0.06 * k)
             this.fx.lineBetween(x0, y0, x1, y1)
           }
 
           // Screen flash + tiny shake to sell explosion.
-          this.fx.fillStyle(lime, 0.010 * k)
+          this.fx.fillStyle(success, 0.010 * k)
           this.fx.fillRect(0, 0, w, h)
           if (k > 0.92) this.cameras.main.shake(60, 0.0012)
         } else if (fx.kind === 'FREEZE_PULSE') {
           const r = fx.r + (1 - k) * 120
-          this.fx.lineStyle(4, cyan, 0.16 * k)
+          this.fx.lineStyle(4, player, 0.16 * k)
           this.fx.strokeCircle(fx.x, fx.y, r)
-          this.fx.lineStyle(3, magenta, 0.10 * k)
+          this.fx.lineStyle(3, special, 0.10 * k)
           this.fx.strokeCircle(fx.x, fx.y, r * 0.7)
-          this.fx.fillStyle(cyan, 0.015 * k)
+          this.fx.fillStyle(player, 0.015 * k)
           this.fx.fillCircle(fx.x, fx.y, r * 0.6)
 
           // Snowflake spokes.
@@ -888,14 +891,14 @@ export class GameScene extends Phaser.Scene {
             const y0 = fx.y + Math.sin(a) * (r * 0.2)
             const x1 = fx.x + Math.cos(a) * (r * 0.95)
             const y1 = fx.y + Math.sin(a) * (r * 0.95)
-            this.fx.lineStyle(3, cyan, 0.07 * k)
+            this.fx.lineStyle(3, player, 0.07 * k)
             this.fx.lineBetween(x0, y0, x1, y1)
           }
         } else if (fx.kind === 'WALL_PULSE') {
           const r = fx.r + (1 - k) * 80
-          this.fx.lineStyle(4, cyan, 0.14 * k)
+          this.fx.lineStyle(4, player, 0.14 * k)
           this.fx.strokeCircle(fx.x, fx.y, r)
-          this.fx.lineStyle(3, magenta, 0.12 * k)
+          this.fx.lineStyle(3, special, 0.12 * k)
           this.fx.strokeCircle(fx.x, fx.y, r * 0.92)
 
           // Hex pulse overlay (reads more "tech barrier").
@@ -903,7 +906,7 @@ export class GameScene extends Phaser.Scene {
           const a0 = fx.id * 0.2 + (1 - k) * 0.6
           let px = fx.x + Math.cos(a0) * r
           let py = fx.y + Math.sin(a0) * r
-          this.fx.lineStyle(3, cyan, 0.08 * k)
+          this.fx.lineStyle(3, player, 0.08 * k)
           for (let i = 1; i <= sides; i++) {
             const a = a0 + (i * Math.PI * 2) / sides
             const x = fx.x + Math.cos(a) * r
@@ -934,27 +937,27 @@ export class GameScene extends Phaser.Scene {
 
         const c =
           fx.kind === 'GUARD_BLOCK'
-            ? cyan
+            ? player
             : fx.kind === 'AEGIS_BLOCK'
-              ? magenta
+              ? special
               : fx.kind === 'SECOND_BREATH'
-                ? cyan
-                : lime
+                ? player
+                : success
 
         // Core ring pulse (universal)
         this.fx.lineStyle(4, c, 0.16 * k)
         this.fx.strokeCircle(baseX, baseY, r)
-        this.fx.lineStyle(3, magenta, 0.10 * k)
+        this.fx.lineStyle(3, special, 0.10 * k)
         this.fx.strokeCircle(baseX, baseY, r * 0.76)
 
         // Distinct accent patterns.
         if (fx.kind === 'GUARD_BLOCK') {
           // Cross-shield slashes
           const rr = r0 + (1 - k) * 70
-          this.fx.lineStyle(6, cyan, 0.11 * k)
+          this.fx.lineStyle(6, player, 0.11 * k)
           this.fx.lineBetween(baseX - rr, baseY, baseX + rr, baseY)
           this.fx.lineBetween(baseX, baseY - rr, baseX, baseY + rr)
-          this.fx.lineStyle(3, magenta, 0.06 * k)
+          this.fx.lineStyle(3, special, 0.06 * k)
           this.fx.lineBetween(baseX - rr, baseY, baseX + rr, baseY)
           this.fx.lineBetween(baseX, baseY - rr, baseX, baseY + rr)
           if (k > 0.9) this.cameras.main.shake(55, 0.0009)
@@ -962,14 +965,14 @@ export class GameScene extends Phaser.Scene {
           // Two arc segments around base
           const rr = r0 + 18
           const a0 = this.vTimeSec * 1.1
-          this.fx.lineStyle(6, magenta, 0.10 * k)
+          this.fx.lineStyle(6, special, 0.10 * k)
           this.fx.beginPath()
           this.fx.arc(baseX, baseY, rr, a0, a0 + 1.2)
           this.fx.strokePath()
           this.fx.beginPath()
           this.fx.arc(baseX, baseY, rr, a0 + Math.PI, a0 + Math.PI + 1.2)
           this.fx.strokePath()
-          this.fx.lineStyle(3, cyan, 0.05 * k)
+          this.fx.lineStyle(3, player, 0.05 * k)
           this.fx.strokeCircle(baseX, baseY, rr)
           if (k > 0.9) this.cameras.main.shake(55, 0.0007)
         } else if (fx.kind === 'SECOND_BREATH') {
@@ -984,10 +987,10 @@ export class GameScene extends Phaser.Scene {
             const y0 = baseY + Math.sin(a) * rr0
             const x1 = baseX + Math.cos(a + 0.35) * rr1
             const y1 = baseY + Math.sin(a + 0.35) * rr1
-            this.fx.lineStyle(3, cyan, 0.07 * k)
+            this.fx.lineStyle(3, player, 0.07 * k)
             this.fx.lineBetween(x0, y0, x1, y1)
           }
-          this.fx.fillStyle(cyan, 0.007 * k)
+          this.fx.fillStyle(player, 0.007 * k)
           this.fx.fillRect(0, 0, w, h)
         } else {
           // Healing-style burst: petals
@@ -1001,12 +1004,12 @@ export class GameScene extends Phaser.Scene {
             const y0 = baseY + Math.sin(a) * rr0
             const x1 = baseX + Math.cos(a) * rr1
             const y1 = baseY + Math.sin(a) * rr1
-            this.fx.lineStyle(4, lime, 0.08 * k)
+            this.fx.lineStyle(4, success, 0.08 * k)
             this.fx.lineBetween(x0, y0, x1, y1)
-            this.fx.lineStyle(2, cyan, 0.04 * k)
+            this.fx.lineStyle(2, player, 0.04 * k)
             this.fx.lineBetween(x0, y0, x1, y1)
           }
-          this.fx.fillStyle(lime, 0.008 * k)
+          this.fx.fillStyle(success, 0.008 * k)
           this.fx.fillRect(0, 0, w, h)
         }
       }
@@ -1018,14 +1021,14 @@ export class GameScene extends Phaser.Scene {
       const k = clamp01((this.muzzleFxUntilSec - this.vTimeSec) / 0.09)
       const r = 10 + (1 - k) * 18
       const isCrit = this.vTimeSec < this.muzzleCritUntilSec
-      const c = isCrit ? lime : cyan
+      const c = isCrit ? reward : player
       const w = isCrit ? 3 : 2
       this.fx.lineStyle(w, c, (isCrit ? 0.16 : 0.14) * k)
       this.fx.strokeCircle(towerX, towerY, r)
 
       if (isCrit) {
         const k2 = clamp01((this.muzzleCritUntilSec - this.vTimeSec) / 0.12)
-        this.fx.lineStyle(2, magenta, 0.09 * k2)
+        this.fx.lineStyle(2, special, 0.09 * k2)
         this.fx.strokeCircle(towerX, towerY, r + 10 + (1 - k2) * 8)
       }
     }
@@ -1090,7 +1093,10 @@ export class GameScene extends Phaser.Scene {
       }
 
       this.gfx.fillStyle(baseColor, 0.95)
-      if (!reduceFx && hitPulse > 0.0001) {
+      const sides = this.enemySides.get(e.typeId) ?? 0
+      if (sides >= 3) {
+        this.drawRegularPolygon(e.x, e.y, r * (sides === 3 ? 1.35 : 1.15), sides, sides === 4 ? 0 : -Math.PI / 2)
+      } else if (!reduceFx && hitPulse > 0.0001) {
         const squash = hitCrit ? 0.22 : 0.16
         const sx = 1 + squash * hitPulse
         const sy = 1 - 0.5 * squash * hitPulse
@@ -1107,10 +1113,10 @@ export class GameScene extends Phaser.Scene {
       if (!reduceFx && hit && hit.untilSec > this.vTimeSec) {
         const dur = hit.crit ? 0.22 : 0.16
         const k = clamp01((hit.untilSec - this.vTimeSec) / dur)
-        const hc = hit.crit ? lime : cyan
+        const hc = hit.crit ? reward : player
         this.fx.lineStyle(hit.crit ? 3 : 2, hc, 0.17 * k)
         this.fx.strokeCircle(e.x, e.y, r + 5 + (1 - k) * (hit.crit ? 9 : 6))
-        this.fx.lineStyle(2, magenta, 0.06 * k)
+        this.fx.lineStyle(2, special, 0.06 * k)
         this.fx.strokeCircle(e.x, e.y, r + 2 + (1 - k) * (hit.crit ? 6 : 4))
 
         // Extra hit sparks around the enemy.
@@ -1126,7 +1132,7 @@ export class GameScene extends Phaser.Scene {
           const y1 = y0 + Math.sin(a) * len * k
           this.fx.lineStyle(hit.crit ? 3 : 2, hc, (hit.crit ? 0.12 : 0.10) * k)
           this.fx.lineBetween(x0, y0, x1, y1)
-          this.fx.lineStyle(2, magenta, 0.045 * k)
+          this.fx.lineStyle(2, special, 0.045 * k)
           this.fx.lineBetween(x0, y0, x1, y1)
         }
       }
@@ -1137,7 +1143,7 @@ export class GameScene extends Phaser.Scene {
       const y0 = e.y - 14
       this.gfx.fillStyle(bg, 0.7)
       this.gfx.fillRect(x0, y0, 20, 4)
-      this.gfx.fillStyle(lime, 0.9)
+      this.gfx.fillStyle(success, 0.9)
       this.gfx.fillRect(x0, y0, 20 * hpPct, 4)
     }
 
@@ -1166,8 +1172,8 @@ export class GameScene extends Phaser.Scene {
 
         const k = clamp01(1 - age / 0.35)
         const r = 10 + age * 70
-        const primary = fx.kind === 'kill' ? cyan : danger
-        const accent = fx.kind === 'kill' ? lime : magenta
+        const primary = fx.kind === 'kill' ? player : danger
+        const accent = fx.kind === 'kill' ? reward : special
 
         // Multi-ring bloom.
         this.fx.lineStyle(3, primary, 0.16 * k)
@@ -1248,15 +1254,15 @@ export class GameScene extends Phaser.Scene {
     y: number
     t: number
     reduceFx: boolean
-    cyan: number
-    magenta: number
-    lime: number
+    player: number
+    special: number
+    reward: number
     text: number
   }) {
-    const { x, y, t, reduceFx, cyan, magenta, lime, text } = args
+    const { x, y, t, reduceFx, player, special, reward, text } = args
 
     // Base body (pentagon) with a darker cut-out core for depth.
-    this.gfx.fillStyle(magenta, 0.92)
+    this.gfx.fillStyle(player, 0.92)
     this.drawRegularPolygon(x, y, 11, 5, -Math.PI / 2)
 
     this.gfx.fillStyle(0x000000, 0.22)
@@ -1265,14 +1271,14 @@ export class GameScene extends Phaser.Scene {
     // Outline + inner core.
     this.gfx.lineStyle(2, text, 0.12)
     this.gfx.strokeCircle(x, y, 8.5)
-    this.gfx.fillStyle(lime, 0.22)
+    this.gfx.fillStyle(text, 0.35)
     this.gfx.fillCircle(x, y, 4.2)
 
     if (reduceFx) return
 
     // Energy fins (animated subtle rotation).
     const rot = t * 1.15
-    this.fx.lineStyle(3, cyan, 0.08)
+    this.fx.lineStyle(3, special, 0.14)
     for (let i = 0; i < 3; i++) {
       const a = rot + (i / 3) * Math.PI * 2
       const x0 = x + Math.cos(a) * 7
@@ -1284,15 +1290,15 @@ export class GameScene extends Phaser.Scene {
 
     // Outer glow ring.
     const glowR = 14 + 1.5 * (0.5 + 0.5 * Math.sin(t * 2.0 + 0.4))
-    this.fx.lineStyle(2, magenta, 0.12)
+    this.fx.lineStyle(2, player, 0.16)
     this.fx.strokeCircle(x, y, glowR)
 
     // Extra glow on recent shots.
     if (t < this.towerPulseUntilSec) {
       const k = clamp01((this.towerPulseUntilSec - t) / 0.18)
-      this.fx.lineStyle(2, lime, 0.10 * k)
+      this.fx.lineStyle(2, reward, 0.14 * k)
       this.fx.strokeCircle(x, y, glowR + 7 + (1 - k) * 10)
-      this.fx.fillStyle(lime, 0.018 * k)
+      this.fx.fillStyle(reward, 0.022 * k)
       this.fx.fillCircle(x, y, glowR + 6)
     }
 
@@ -1300,9 +1306,9 @@ export class GameScene extends Phaser.Scene {
     const oa = t * 2.6
     const ox = x + Math.cos(oa) * 12.5
     const oy = y + Math.sin(oa) * 12.5
-    this.fx.fillStyle(cyan, 0.18)
+    this.fx.fillStyle(special, 0.26)
     this.fx.fillCircle(ox, oy, 3.2)
-    this.fx.fillStyle(cyan, 0.06)
+    this.fx.fillStyle(special, 0.08)
     this.fx.fillCircle(ox, oy, 7.0)
   }
 

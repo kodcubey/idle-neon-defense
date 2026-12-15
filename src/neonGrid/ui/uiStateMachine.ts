@@ -59,6 +59,7 @@ export function createUIStateMachine(args: UIArgs) {
 
   let upgradesTab: 'attack' | 'defense' | 'utility' = 'attack'
   let skillsTab: SkillBranch = 'attack'
+  let skillsSelectedId: SkillId | null = null
 
   let toastIdSeq = 1
   const activeToasts: Array<{ id: number; msg: string; kind: 'good' | 'warn' }> = []
@@ -479,10 +480,10 @@ export function createUIStateMachine(args: UIArgs) {
     const nextXP = xpToNext(lvl)
     const pal = formatPaladyumInt(Math.max(0, Math.floor(Number(stateLike?.points ?? 0))))
     bar.append(
-      kv('Level', String(lvl), true, 'kv-cyan'),
-      kv('XP', `${xp}/${nextXP}`, true, 'kv-cyan'),
-      kv('Skill Pts', String(sp), true, sp > 0 ? 'kv-magenta' : undefined),
-      kv('Palladium', pal, true, 'kv-lime'),
+      kv('Level', String(lvl), true, 'kv-player'),
+      kv('XP', `${xp}/${nextXP}`, true, 'kv-player'),
+      kv('Skill Pts', String(sp), true, sp > 0 ? 'kv-special' : undefined),
+      kv('Palladium', pal, true, 'kv-special'),
     )
     return bar
   }
@@ -515,7 +516,7 @@ export function createUIStateMachine(args: UIArgs) {
     const row = el('div', 'ng-menu-actions')
     row.style.marginTop = '0'
 
-    const menuBtn = (label: string, iconSVG: string, iconTone: 'cyan' | 'magenta' | 'lime', extraClass?: string) => {
+    const menuBtn = (label: string, iconSVG: string, iconTone: 'player' | 'special' | 'success', extraClass?: string) => {
       const b = btn('', 'btn' + (extraClass ? ` ${extraClass}` : ''))
       b.textContent = ''
 
@@ -591,14 +592,14 @@ export function createUIStateMachine(args: UIArgs) {
     `
 
 
-    const newRun = menuBtn('New Run', iconPlay, 'lime')
+    const newRun = menuBtn('New Run', iconPlay, 'success')
     newRun.onclick = () => {
       if (!game) return
       game.newRun()
       setScreen('hud')
     }
 
-    const skills = menuBtn('Skills', iconSkills, 'magenta')
+    const skills = menuBtn('Skills', iconSkills, 'special')
     {
       const sp = Math.max(0, Math.floor((lastState as any)?.skills?.skillPoints ?? 0))
       if (sp > 0) {
@@ -614,7 +615,7 @@ export function createUIStateMachine(args: UIArgs) {
       })()
     }
 
-    const skillCardsBtn = menuBtn('Skill Cards', iconSkills, 'cyan')
+    const skillCardsBtn = menuBtn('Skill Cards', iconSkills, 'player')
     skillCardsBtn.onclick = () => {
       void (async () => {
         if (game) game.setPaused(true)
@@ -622,7 +623,7 @@ export function createUIStateMachine(args: UIArgs) {
       })()
     }
 
-    const labBtn = menuBtn('Lab', iconLab, 'lime')
+    const labBtn = menuBtn('Lab', iconLab, 'success')
     labBtn.onclick = () => {
       void (async () => {
         if (game) game.setPaused(true)
@@ -630,31 +631,31 @@ export function createUIStateMachine(args: UIArgs) {
       })()
     }
 
-    const stats = menuBtn('Stats', iconChart, 'cyan')
+    const stats = menuBtn('Stats', iconChart, 'player')
     stats.onclick = () => {
       if (game) game.setPaused(true)
       showStatsModal()
     }
 
-    const settings = menuBtn('Settings', iconGear, 'magenta')
+    const settings = menuBtn('Settings', iconGear, 'special')
     settings.onclick = () => {
       if (game) game.setPaused(true)
       showSettingsModal()
     }
 
-    const how = menuBtn('How to Play', iconInfo, 'cyan')
+    const how = menuBtn('How to Play', iconInfo, 'player')
     how.onclick = () => {
       if (game) game.setPaused(true)
       showHowToPlayModal()
     }
 
-    const tower = menuBtn('Tower', iconTower, 'magenta')
+    const tower = menuBtn('Tower', iconTower, 'special')
     tower.onclick = () => {
       if (game) game.setPaused(true)
       showTowerModal()
     }
 
-    const metaUpg = menuBtn('Meta Upgrades', iconHex, 'lime')
+    const metaUpg = menuBtn('Meta Upgrades', iconHex, 'success')
     metaUpg.onclick = () => {
       if (!lastState) return
       void showMetaUpgradesModal()
@@ -1129,6 +1130,7 @@ export function createUIStateMachine(args: UIArgs) {
     const bal = renderResourcesBar(state as any)
 
     const tabs = renderSkillsTabs(() => {
+      skillsSelectedId = null
       overlay.remove()
       void showSkillsModal()
     })
@@ -1146,6 +1148,7 @@ export function createUIStateMachine(args: UIArgs) {
         return
       }
       pushToast(`Skills reset (cost: ${formatPaladyumInt(r.cost)})`, 'good')
+      skillsSelectedId = null
       overlay.remove()
       void showSkillsModal()
     }
@@ -1163,105 +1166,425 @@ export function createUIStateMachine(args: UIArgs) {
     info.textContent = `Branch progress: ${spentInBranch} skills • Tier unlocks at 2 / 4 / 6 skills in the same branch • Tier 1 cap: ${tier1Unlocked}/${TIER1_MAX_UNLOCKS_PER_BRANCH}.`
     b.appendChild(info)
 
-    // Skill tree: render as a clean list (no card tiles).
-    const listWrap = el('div', 'ng-skill-list')
-    const branchSkills = SKILLS.filter((s) => s.branch === branch)
+    // ---------------------------------------------------------------------
+    // Skill tree (Diablo-style): one row per tier, SVG edges from `requires`.
+    // All coordinates below are computed from the data (nothing hardcoded).
+    // ---------------------------------------------------------------------
     const tiers: Array<1 | 2 | 3 | 4> = [1, 2, 3, 4]
-    for (const tier of tiers) {
-      const tierBlock = el('div', 'ng-skill-list-tier')
 
-      const sh = el('div', 'ng-skill-list-tier-header')
-      const need = tierRequirementCount(tier)
-      const unlocked = spentInBranch >= need
-      sh.innerHTML = `Tier ${tier} <span class="muted" style="font-weight:600">${tier === 1 ? '(Start)' : unlocked ? '(Unlocked)' : `(Locked: ${need} skills required)`}</span>`
-      tierBlock.appendChild(sh)
-
-      const tierList = el('div', 'ng-skill-list-rows')
-      const list = branchSkills.filter((s) => s.tier === tier)
-      for (const def of list) {
-        const rankRaw = state.skills?.nodes?.[def.id]
-        const rank = typeof rankRaw === 'number' && Number.isFinite(rankRaw) ? Math.max(0, Math.floor(rankRaw)) : 0
-        const isMax = rank >= def.maxRank
-
-        const needTier = tierRequirementCount(def.tier)
-        const tierOk = spentInBranch >= needTier
-        const canSpend = sp > 0
-        const requires = (def as any).requires as undefined | Array<{ id: string; rank?: number }>
-        const unmet = (requires ?? []).filter((r) => {
-          const need = Math.max(1, Math.floor(r.rank ?? 1))
-          const haveRaw = state.skills?.nodes?.[r.id as any]
-          const have = typeof haveRaw === 'number' && Number.isFinite(haveRaw) ? Math.max(0, Math.floor(haveRaw)) : 0
-          return have < need
-        })
-        const prereqOk = unmet.length === 0
-        const t1CapOk = def.tier !== 1 || rank > 0 || tier1Unlocked < TIER1_MAX_UNLOCKS_PER_BRANCH
-        const locked = !tierOk || !prereqOk || !t1CapOk
-
-        const row = el('div', 'ng-skill-row' + (rank > 0 ? ' active' : '') + (locked ? ' locked' : '') + (isMax ? ' maxed' : ''))
-        const left = el('div', 'ng-skill-row-left')
-        const ic = el('div', 'ng-skill-icon')
-        ic.innerHTML = def.icon
-        left.appendChild(ic)
-
-        const mid = el('div', 'ng-skill-row-mid')
-        const nameLine = el('div', 'ng-skill-row-name')
-        nameLine.textContent = def.name
-        const desc = el('div', 'muted ng-skill-row-desc')
-        desc.textContent = def.description
-
-        if (!t1CapOk) {
-          const capLine = el('div', 'muted')
-          capLine.textContent = `Tier 1 cap reached for this branch (${TIER1_MAX_UNLOCKS_PER_BRANCH}).`
-          desc.appendChild(capLine)
-        }
-
-        if (!prereqOk) {
-          const reqLine = el('div', 'muted')
-          const parts = unmet.map((r) => {
-            const need = Math.max(1, Math.floor(r.rank ?? 1))
-            const nm = skillsById.get(r.id)?.name ?? r.id
-            return `${nm}${need > 1 ? ` (Rank ${need})` : ''}`
-          })
-          reqLine.textContent = `Requires: ${parts.join(', ')}`
-          desc.appendChild(reqLine)
-        }
-
-        mid.append(nameLine, desc)
-
-        const right = el('div', 'ng-skill-row-right')
-        const rankLine = el('div', 'ng-skill-row-rank')
-        const pips = Array.from({ length: def.maxRank }, (_, i) => (i < rank ? '●' : '○')).join('')
-        rankLine.innerHTML = `<span class="mono">${pips}</span>`
-
-        const buy = btn(isMax ? 'Max' : rank > 0 ? 'Rank Up (1 SP)' : 'Unlock (1 SP)', 'btn btn-primary')
-        buy.disabled = locked || isMax || !canSpend
-        buy.onclick = () => {
-          const r = g.buySkill(def.id as SkillId)
-          if (!r.ok) {
-            pushToast(r.reason ?? 'Cannot buy skill.', 'warn')
-            return
-          }
-          pushToast(`Skill Unlocked: ${def.name}`, 'good')
-          overlay.remove()
-          void showSkillsModal()
-        }
-
-        if (locked) {
-          const lock = el('div', 'ng-skill-row-lock')
-          lock.textContent = '🔒'
-          right.append(lock)
-        }
-
-        right.append(rankLine, buy)
-        row.append(left, mid, right)
-        tierList.appendChild(row)
-      }
-
-      tierBlock.appendChild(tierList)
-      listWrap.appendChild(tierBlock)
+    type SkillNodeState = 'locked' | 'ready' | 'available' | 'owned' | 'maxed'
+    type SkillReqInfo = { id: string; need: number; met: boolean; name: string }
+    type SkillNode = {
+      def: (typeof SKILLS)[number]
+      id: SkillId
+      rank: number
+      isMax: boolean
+      tierOk: boolean
+      tierNeed: number
+      t1CapOk: boolean
+      reqs: SkillReqInfo[]
+      prereqOk: boolean
+      canSpend: boolean
+      locked: boolean
+      buyable: boolean
+      state: SkillNodeState
+      lockReason: string
+      x: number
+      y: number
     }
 
-    b.appendChild(listWrap)
+    const rankOf = (id: string): number => {
+      const raw = state.skills?.nodes?.[id as SkillId]
+      return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0
+    }
+
+    const branchSkills = SKILLS.filter((s) => s.branch === branch)
+
+    // Same rules as the previous list / canBuySkill(): tier gate, prerequisites, Tier 1 cap, SP.
+    const nodes: SkillNode[] = branchSkills.map((def) => {
+      const rank = rankOf(def.id)
+      const isMax = rank >= def.maxRank
+
+      const tierNeed = tierRequirementCount(def.tier)
+      const tierOk = spentInBranch >= tierNeed
+
+      const canSpend = sp > 0
+
+      const rawReqs = (def as any).requires as undefined | Array<{ id: string; rank?: number }>
+      const reqs: SkillReqInfo[] = (rawReqs ?? []).map((r) => {
+        const need = Math.max(1, Math.floor(r.rank ?? 1))
+        const have = rankOf(r.id)
+        return { id: r.id, need, met: have >= need, name: skillsById.get(r.id)?.name ?? r.id }
+      })
+      const prereqOk = reqs.every((r) => r.met)
+      const t1CapOk = def.tier !== 1 || rank > 0 || tier1Unlocked < TIER1_MAX_UNLOCKS_PER_BRANCH
+      const locked = !tierOk || !prereqOk || !t1CapOk
+
+      const buyable = !locked && !isMax && canSpend
+
+      const nodeState: SkillNodeState = isMax
+        ? 'maxed'
+        : locked
+          ? 'locked'
+          : rank > 0
+            ? 'owned'
+            : buyable
+              ? 'available'
+              : 'ready'
+
+      let lockReason = ''
+      if (isMax) {
+        lockReason = 'Max rank reached.'
+      } else if (!tierOk) {
+        lockReason = `Requires ${tierNeed} skills in ${branch} to unlock Tier ${def.tier}.`
+      } else if (!t1CapOk) {
+        lockReason = `Tier 1 cap reached (${TIER1_MAX_UNLOCKS_PER_BRANCH}/${TIER1_MAX_UNLOCKS_PER_BRANCH}) in ${branch}.`
+      } else if (!prereqOk) {
+        const parts = reqs.filter((r) => !r.met).map((r) => `${r.name}${r.need > 1 ? ` (Rank ${r.need})` : ''}`)
+        lockReason = `Requires ${parts.join(', ')}.`
+      } else if (!canSpend) {
+        lockReason = 'Not enough skill points.'
+      }
+
+      return {
+        def,
+        id: def.id as SkillId,
+        rank,
+        isMax,
+        tierOk,
+        tierNeed,
+        t1CapOk,
+        reqs,
+        prereqOk,
+        canSpend,
+        locked,
+        buyable,
+        state: nodeState,
+        lockReason,
+        x: 0,
+        y: 0,
+      }
+    })
+    // ---- Layout (computed from the data) ----------------------------------
+    const NODE_R = 27 // ~54px diameter
+    const ROW_H = 98
+    const LABEL_W = 104
+    const PAD_X = 20
+    const PAD_TOP = 16
+    const PAD_BOTTOM = 14
+    const X_STEP = 72
+    const MIN_W = 520
+
+    const byTier: Record<1 | 2 | 3 | 4, SkillNode[]> = { 1: [], 2: [], 3: [], 4: [] }
+    for (const n of nodes) byTier[n.def.tier].push(n)
+
+    const maxPerRow = Math.max(1, ...tiers.map((t) => byTier[t].length))
+    const svgW = Math.max(MIN_W, LABEL_W + PAD_X * 2 + maxPerRow * X_STEP)
+    const svgH = PAD_TOP + PAD_BOTTOM + tiers.length * ROW_H
+
+    const areaLeft = LABEL_W + PAD_X
+    const areaRight = svgW - PAD_X
+    const usable = Math.max(1, areaRight - areaLeft)
+
+    const placed: SkillNode[] = []
+    for (const tier of tiers) {
+      const row = byTier[tier]
+      if (row.length === 0) continue
+
+      if (tier > 1) {
+        // Order by parent x so children stay near their parents (fewer crossing edges).
+        const xById = new Map<string, number>()
+        for (const p of placed) xById.set(p.id, p.x)
+
+        const orderIndex = new Map<SkillNode, number>()
+        row.forEach((n, i) => orderIndex.set(n, i))
+
+        const fallbackX = (n: SkillNode) => areaLeft + (usable * ((orderIndex.get(n) ?? 0) + 0.5)) / row.length
+        const sortKey = (n: SkillNode) => {
+          const xs = n.reqs.map((r) => xById.get(r.id)).filter((v): v is number => typeof v === 'number')
+          return xs.length > 0 ? Math.min(...xs) : fallbackX(n)
+        }
+
+        row.sort((n1, n2) => {
+          const k1 = sortKey(n1)
+          const k2 = sortKey(n2)
+          if (k1 !== k2) return k1 - k2
+          return (orderIndex.get(n1) ?? 0) - (orderIndex.get(n2) ?? 0)
+        })
+        // Tier 1 nodes keep their array order (roots).
+      }
+
+      const count = row.length
+      const cy = PAD_TOP + (tier - 1) * ROW_H + NODE_R + 12
+      for (let i = 0; i < count; i++) {
+        const x = count === 1 ? areaLeft + usable / 2 : areaLeft + NODE_R + ((usable - 2 * NODE_R) * i) / (count - 1)
+        row[i].x = Math.round(x)
+        row[i].y = Math.round(cy)
+      }
+      placed.push(...row)
+    }
+
+    const nodeById = new Map<string, SkillNode>()
+    for (const n of nodes) nodeById.set(n.id, n)
+
+    // ---- SVG (edges first, labels, then nodes on top) ----------------------
+    const esc = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+    const edgeParts: string[] = []
+    for (const n of nodes) {
+      for (const req of n.reqs) {
+        const parent = nodeById.get(req.id)
+        if (!parent) continue
+
+        const dx = n.x - parent.x
+        const dy = n.y - parent.y
+        const dist = Math.hypot(dx, dy) || 1
+        const ux = dx / dist
+        const uy = dy / dist
+
+        // Trim the line to the circle borders so it never pokes into the nodes.
+        const x1 = parent.x + ux * NODE_R
+        const y1 = parent.y + uy * NODE_R
+        const x2 = n.x - ux * NODE_R
+        const y2 = n.y - uy * NODE_R
+
+        edgeParts.push(
+          `<line class="ng-tree-edge ${req.met ? 'ng-tree-edge-met' : 'ng-tree-edge-unmet'}" ` +
+            `x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" />`,
+        )
+      }
+    }
+
+    const labelParts: string[] = []
+    for (const tier of tiers) {
+      const need = tierRequirementCount(tier)
+      const unlocked = tier === 1 || spentInBranch >= need
+      const cy = PAD_TOP + (tier - 1) * ROW_H + ROW_H / 2
+      labelParts.push(`<text class="ng-tree-tier-label" x="12" y="${(cy - 1).toFixed(1)}">TIER ${tier}</text>`)
+      if (!unlocked) {
+        labelParts.push(`<text class="ng-tree-tier-hint" x="12" y="${(cy + 13).toFixed(1)}">(needs ${need} skills)</text>`)
+      }
+    }
+
+    const nodeParts: string[] = []
+    for (const n of nodes) {
+      const pips = Array.from({ length: n.def.maxRank }, (_, i) => (i < n.rank ? '●' : '○')).join('')
+      nodeParts.push(
+        `<g class="ng-tree-node ng-tree-state-${n.state}" data-skill-id="${esc(n.id)}" transform="translate(${n.x}, ${n.y})">` +
+          `<circle class="ng-tree-hit" r="${NODE_R + 6}" />` +
+          `<circle class="ng-tree-select" r="${NODE_R + 7}" />` +
+          `<circle class="ng-tree-halo" r="${NODE_R + 5}" />` +
+          `<circle class="ng-tree-ring" r="${NODE_R}" />` +
+          `<circle class="ng-tree-disc" r="${NODE_R - 4}" />` +
+          `<g class="ng-tree-icon" transform="translate(-9, -13)">${n.def.icon}</g>` +
+          `<text class="ng-tree-pips" y="${NODE_R + 14}" text-anchor="middle">${pips}</text>` +
+          `</g>`,
+      )
+    }
+
+    const svgNS = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(svgNS, 'svg')
+    svg.setAttribute('class', 'ng-tree-svg')
+    svg.setAttribute('width', String(svgW))
+    svg.setAttribute('height', String(svgH))
+    svg.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`)
+    svg.setAttribute('role', 'group')
+    svg.setAttribute('aria-label', `Skill tree (${branch})`)
+    svg.style.width = `${svgW}px`
+    svg.style.height = `${svgH}px`
+    svg.style.minWidth = `${svgW}px`
+    svg.innerHTML =
+      `<g class="ng-tree-edges">${edgeParts.join('')}</g>` +
+      `<g class="ng-tree-labels">${labelParts.join('')}</g>` +
+      `<g class="ng-tree-nodes">${nodeParts.join('')}</g>`
+
+    const scroll = el('div', 'ng-tree-scroll')
+    scroll.appendChild(svg)
+    b.appendChild(scroll)
+
+    // ---- Buy (same call as the old list button) ---------------------------
+    const buyNode = (n: SkillNode) => {
+      if (!n.buyable) {
+        pushToast(n.lockReason || 'Cannot buy skill.', 'warn')
+        return
+      }
+      const r = g.buySkill(n.id)
+      if (!r.ok) {
+        pushToast(r.reason ?? 'Cannot buy skill.', 'warn')
+        return
+      }
+      pushToast(`Skill Unlocked: ${n.def.name}`, 'good')
+      overlay.remove()
+      void showSkillsModal()
+    }
+
+    // ---- Info panel below the tree (touch / selected node) ----------------
+    const panelWrap = el('div', 'ng-tree-panel')
+    panelWrap.style.display = 'none'
+
+    const renderPanel = () => {
+      clear(panelWrap)
+      const n = skillsSelectedId ? nodeById.get(skillsSelectedId) : undefined
+      if (!n) {
+        panelWrap.style.display = 'none'
+        return
+      }
+      panelWrap.style.display = 'block'
+
+      const head = el('div', 'ng-tree-panel-head')
+      const nm = el('div', 'ng-tree-panel-name')
+      nm.textContent = n.def.name
+      const rk = el('div', 'ng-tree-panel-rank mono')
+      rk.textContent = `${n.rank}/${n.def.maxRank}`
+      head.append(nm, rk)
+
+      const desc = el('div', 'muted ng-tree-panel-desc')
+      desc.textContent = n.def.description
+
+      panelWrap.append(head, desc)
+
+      if (n.reqs.length > 0) {
+        const reqHead = el('div', 'ng-tree-panel-sub')
+        reqHead.textContent = 'Requires'
+        panelWrap.appendChild(reqHead)
+
+        const reqBox = el('div', 'ng-tree-panel-reqs')
+        for (const r of n.reqs) {
+          const line = el('div', `ng-tree-panel-req ${r.met ? 'is-met' : 'is-unmet'}`)
+          line.textContent = `${r.met ? '✓' : '✗'} ${r.name}${r.need > 1 ? ` (Rank ${r.need})` : ''}`
+          reqBox.appendChild(line)
+        }
+        panelWrap.appendChild(reqBox)
+      }
+
+      if (n.lockReason) {
+        const reason = el('div', 'ng-tree-panel-lock')
+        reason.textContent = n.lockReason
+        panelWrap.appendChild(reason)
+      }
+
+      const action = btn(n.isMax ? 'Max' : n.rank > 0 ? 'Rank Up (1 SP)' : 'Unlock (1 SP)', 'btn btn-primary')
+      action.disabled = !n.buyable
+      action.onclick = () => buyNode(n)
+      panelWrap.appendChild(action)
+    }
+
+    const setSelected = (id: SkillId | null) => {
+      skillsSelectedId = id
+      const groups = svg.querySelectorAll<SVGGElement>('.ng-tree-node')
+      groups.forEach((gEl) => {
+        gEl.classList.toggle('is-selected', gEl.getAttribute('data-skill-id') === id)
+      })
+      renderPanel()
+    }
+
+    // ---- Tooltip (desktop hover) ------------------------------------------
+    const tip = el('div', 'ng-tree-tip')
+    tip.style.display = 'none'
+    overlay.appendChild(tip)
+
+    const reqsHtml = (n: SkillNode) => {
+      if (n.reqs.length === 0) return ''
+      const lines = n.reqs
+        .map(
+          (r) =>
+            `<div class="ng-tree-tip-req ${r.met ? 'is-met' : 'is-unmet'}">` +
+            `<span class="ng-tree-tip-mark">${r.met ? '✓' : '✗'}</span> ` +
+            `Requires: ${esc(r.name)}${r.need > 1 ? ` (Rank ${r.need})` : ''}</div>`,
+        )
+        .join('')
+      return `<div class="ng-tree-tip-reqs">${lines}</div>`
+    }
+
+    const tipHtml = (n: SkillNode) =>
+      `<div class="ng-tree-tip-name">${esc(n.def.name)}</div>` +
+      `<div class="ng-tree-tip-desc">${esc(n.def.description)}</div>` +
+      `<div class="ng-tree-tip-rank">Rank <span class="mono">${n.rank}/${n.def.maxRank}</span></div>` +
+      reqsHtml(n) +
+      (n.lockReason ? `<div class="ng-tree-tip-lock">${esc(n.lockReason)}</div>` : '')
+
+    const moveTip = (ev: PointerEvent) => {
+      const rect = tip.getBoundingClientRect()
+      let x = ev.clientX + 16
+      let y = ev.clientY + 16
+      if (x + rect.width > window.innerWidth - 8) x = ev.clientX - rect.width - 16
+      if (y + rect.height > window.innerHeight - 8) y = ev.clientY - rect.height - 16
+      tip.style.left = `${Math.max(8, x)}px`
+      tip.style.top = `${Math.max(8, y)}px`
+    }
+
+    const showTip = (n: SkillNode, ev: PointerEvent) => {
+      tip.innerHTML = tipHtml(n)
+      tip.style.display = 'block'
+      moveTip(ev)
+    }
+
+    const hideTip = () => {
+      tip.style.display = 'none'
+    }
+
+    // ---- Node interaction --------------------------------------------------
+    let lastPointerType = 'mouse'
+    scroll.addEventListener(
+      'pointerdown',
+      (e) => {
+        lastPointerType = (e as PointerEvent).pointerType || 'mouse'
+      },
+      true,
+    )
+
+    const nodeEls = svg.querySelectorAll<SVGGElement>('.ng-tree-node')
+    nodeEls.forEach((gEl) => {
+      const id = gEl.getAttribute('data-skill-id') as SkillId | null
+      const n = id ? nodeById.get(id) : undefined
+      if (!n) return
+
+      gEl.addEventListener('pointerenter', (e) => {
+        const pe = e as PointerEvent
+        if (pe.pointerType && pe.pointerType !== 'mouse') return
+        showTip(n, pe)
+      })
+      gEl.addEventListener('pointermove', (e) => {
+        const pe = e as PointerEvent
+        if (tip.style.display === 'none') return
+        if (pe.pointerType && pe.pointerType !== 'mouse') return
+        moveTip(pe)
+      })
+      gEl.addEventListener('pointerleave', () => hideTip())
+
+      gEl.addEventListener('click', (e) => {
+        e.preventDefault()
+        const pe = e as PointerEvent
+        const pType = pe.pointerType || lastPointerType
+        const touchLike = pType === 'touch' || pType === 'pen'
+
+        if (touchLike) {
+          // Touch: first tap selects the node; the panel button buys.
+          hideTip()
+          setSelected(n.id)
+          return
+        }
+
+        // Mouse: clicking an available node buys 1 rank; otherwise select it (panel).
+        if (n.buyable) {
+          hideTip()
+          buyNode(n)
+        } else {
+          setSelected(n.id)
+        }
+      })
+    })
+
+    // Keep the panel visible across modal re-opens (e.g. after buying / switching back).
+    if (skillsSelectedId && nodeById.has(skillsSelectedId)) {
+      setSelected(skillsSelectedId)
+    } else {
+      skillsSelectedId = null
+      renderPanel()
+    }
+
+    b.appendChild(panelWrap)
     modal.append(h, b)
 
     overlay.addEventListener('pointerdown', (e) => {
@@ -1468,7 +1791,7 @@ export function createUIStateMachine(args: UIArgs) {
     left.innerHTML = `<div class="muted hud-kpi-label">Kill Ratio</div><div class="mono hud-kpi-value">${kr.toFixed(2)} <span class="muted" style="font-size:11px">/ ${th.toFixed(2)}</span></div>`
 
     const right = el('div', 'hud-kpi-block hud-kpi-right')
-    right.innerHTML = `<div class="muted hud-kpi-label">Penalty</div><div class="mono hud-kpi-value" style="color:${penaltyFactor < 1 ? 'var(--danger)' : 'var(--neon-lime)'}">\u00d7${penaltyFactor.toFixed(2)}</div>`
+    right.innerHTML = `<div class="muted hud-kpi-label">Penalty</div><div class="mono hud-kpi-value" style="color:${penaltyFactor < 1 ? 'var(--danger)' : 'var(--c-success)'}">\u00d7${penaltyFactor.toFixed(2)}</div>`
 
     line.append(left, right)
 
@@ -2176,7 +2499,7 @@ export function createUIStateMachine(args: UIArgs) {
       <div class="muted">KR: <span class="mono">${report.killRatio.toFixed(2)}</span> • Target: <span class="mono">${report.threshold.toFixed(2)}</span></div>
       <div class="muted">Reward: <span class="mono">${formatNumber(report.rewardGold, lastState?.settings.numberFormat ?? 'suffix')}</span> gold • <span class="mono">${formatPaladyumInt(report.rewardPoints)}</span> Palladium</div>
       ${xpInfo}
-      <div class="muted" style="margin-top:6px; color:${warn ? 'var(--danger)' : 'var(--neon-lime)'}">Penalty Multiplier: <span class="mono">x${report.penaltyFactor.toFixed(2)}</span></div>
+      <div class="muted" style="margin-top:6px; color:${warn ? 'var(--danger)' : 'var(--c-success)'}">Penalty Multiplier: <span class="mono">x${report.penaltyFactor.toFixed(2)}</span></div>
     `
 
     const c = btn('Continue', 'btn btn-primary')
@@ -2210,7 +2533,7 @@ export function createUIStateMachine(args: UIArgs) {
     const barInner = el('div')
     barInner.style.height = '100%'
     barInner.style.width = '0%'
-    barInner.style.background = 'var(--neon-lime)'
+    barInner.style.background = 'var(--c-success)'
     barOuter.appendChild(barInner)
 
     autoBox.append(autoLabel, barOuter)

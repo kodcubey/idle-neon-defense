@@ -159,7 +159,134 @@ function genUniqueSeries(opts: {
   return out
 }
 
-export const SKILLS: SkillDef[] = [
+const SKILL_BRANCHES: ReadonlyArray<SkillBranch> = ['attack', 'defense', 'utility']
+const SKILL_TIERS: ReadonlyArray<1 | 2 | 3 | 4> = [1, 2, 3, 4]
+
+// Deterministically links the skill tree into a Diablo-style prerequisite tree (no RNG):
+// - Tier 1 skills stay roots (no parent).
+// - Every skill in tier >= 2 that has no explicit `requires` gets a parent from the
+//   previous tier of the same branch, picked by position:
+//     parentIndex = min(prevList.length - 1, floor(i * prevList.length / thisTierList.length))
+// - Every 3rd skill (1-based: 3rd, 6th, 9th, ...) in tiers 3 and 4 also gets a SECOND
+//   parent — the neighbour of the first parent (parentIndex + 1) when it exists — so the
+//   tree has merge points.
+// - Skills that already define `requires` are left untouched.
+export function linkSkillTree(skills: SkillDef[]): SkillDef[] {
+  const linked: SkillDef[] = skills.map((s) => ({ ...s }))
+
+  for (const branch of SKILL_BRANCHES) {
+    for (const tier of SKILL_TIERS) {
+      if (tier <= 1) continue
+
+      const thisTierList = linked.filter((s) => s.branch === branch && s.tier === tier)
+      if (thisTierList.length === 0) continue
+
+      const prevList = linked.filter((s) => s.branch === branch && s.tier === tier - 1)
+      if (prevList.length === 0) continue
+
+      for (let i = 0; i < thisTierList.length; i++) {
+        const skill = thisTierList[i]
+
+        // Explicit prerequisites win; never overwrite them.
+        if (skill.requires && skill.requires.length > 0) continue
+
+        const parentIndex = Math.min(prevList.length - 1, Math.floor((i * prevList.length) / thisTierList.length))
+        const parent = prevList[parentIndex]
+
+        const reqs: Array<{ id: SkillId; rank?: number }> = [{ id: parent.id, rank: 1 }]
+
+        // Merge points: every 3rd skill in tiers 3 and 4 links to the parent's neighbour too.
+        if ((tier === 3 || tier === 4) && (i + 1) % 3 === 0) {
+          const neighbour = prevList[parentIndex + 1]
+          if (neighbour && neighbour.id !== parent.id) {
+            reqs.push({ id: neighbour.id, rank: 1 })
+          }
+        }
+
+        skill.requires = reqs
+      }
+    }
+  }
+
+  return linked
+}
+
+// Returns a list of structural problems: unknown prerequisite ids, cycles, and skills
+// that cannot be reached from a Tier 1 root. Empty array = healthy tree.
+export function validateSkillTree(): string[] {
+  const problems: string[] = []
+
+  const byId = new Map<string, SkillDef>()
+  for (const s of SKILLS) {
+    if (byId.has(s.id)) problems.push(`Duplicate skill id: ${s.id}`)
+    byId.set(s.id, s)
+  }
+
+  // Unknown prerequisite ids.
+  for (const s of SKILLS) {
+    for (const req of s.requires ?? []) {
+      if (!byId.has(req.id)) problems.push(`${s.id} requires unknown skill id: ${req.id}`)
+    }
+  }
+
+  // Cycles over skill -> parent edges (0 = unvisited, 1 = visiting, 2 = done).
+  const mark = new Map<string, 0 | 1 | 2>()
+  const visit = (id: string, path: string[]) => {
+    const st = mark.get(id) ?? 0
+    if (st === 2) return
+    if (st === 1) {
+      const cycleStart = path.indexOf(id)
+      const cycle = [...path.slice(cycleStart >= 0 ? cycleStart : 0), id].join(' -> ')
+      problems.push(`Cycle detected: ${cycle}`)
+      return
+    }
+
+    mark.set(id, 1)
+    path.push(id)
+    for (const req of byId.get(id)?.requires ?? []) {
+      if (byId.has(req.id)) visit(req.id, path)
+    }
+    path.pop()
+    mark.set(id, 2)
+  }
+  for (const s of SKILLS) {
+    if ((mark.get(s.id) ?? 0) === 0) visit(s.id, [])
+  }
+
+  // Reachability from Tier 1 roots (traverse parent -> children).
+  const children = new Map<string, string[]>()
+  for (const s of SKILLS) {
+    for (const req of s.requires ?? []) {
+      const list = children.get(req.id)
+      if (list) list.push(s.id)
+      else children.set(req.id, [s.id])
+    }
+  }
+
+  const reachable = new Set<string>()
+  const queue: string[] = []
+  for (const s of SKILLS) {
+    if (s.tier === 1) {
+      reachable.add(s.id)
+      queue.push(s.id)
+    }
+  }
+  while (queue.length > 0) {
+    const cur = queue.shift() as string
+    for (const childId of children.get(cur) ?? []) {
+      if (reachable.has(childId)) continue
+      reachable.add(childId)
+      queue.push(childId)
+    }
+  }
+  for (const s of SKILLS) {
+    if (!reachable.has(s.id)) problems.push(`Skill not reachable from a Tier 1 root: ${s.id}`)
+  }
+
+  return problems
+}
+
+export const SKILLS: SkillDef[] = linkSkillTree([
   // ATTACK
   {
     id: 'AT_SHARPENED_STRIKES',
@@ -887,12 +1014,21 @@ export const SKILLS: SkillDef[] = [
     maxRank: 1,
     icon: iconUtility(),
   }),
-]
+])
 
+// Built from the linked SKILLS result, so prerequisites are always resolved.
 export const SKILLS_BY_ID: Record<string, SkillDef> = SKILLS.reduce((acc, s) => {
   ;(acc as any)[s.id] = s
   return acc
 }, {} as any)
+
+// Development-only sanity check (unknown ids, cycles, unreachable skills).
+if (import.meta.env.DEV) {
+  const problems = validateSkillTree()
+  if (problems.length > 0) {
+    console.warn('[skills] Skill tree validation problems:\n' + problems.join('\n'))
+  }
+}
 
 export function getSkillRank(state: GameState, id: SkillId): number {
   const s = (state as any).skills as SkillState | undefined

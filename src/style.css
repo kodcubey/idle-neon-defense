@@ -7,19 +7,20 @@
   --bg: #05060e;
   --bg-surface: rgba(10, 14, 30, 0.82);
   --bg-card: rgba(12, 16, 36, 0.65);
-  --neon-cyan: #00e5ff;
-  --neon-magenta: #f233ff;
-  --neon-lime: #a8ff00;
-  --danger: #ff3545;
-  --gold: #ffd740;
+  --c-player: #22d3ee;
+  --c-special: #a78bfa;
+  --c-success: #4ade80;
+  --c-reward: #fbbf24;
+  --danger: #ff3b4e;
+  --gold: var(--c-reward);
   --text: #e8edf8;
   --muted: rgba(200, 210, 240, 0.60);
 
   /* Borders & glow */
-  --border: rgba(0, 229, 255, 0.12);
-  --border-focus: rgba(0, 229, 255, 0.45);
-  --glow-sm: 0 0 8px rgba(0, 229, 255, 0.10);
-  --glow-md: 0 0 20px rgba(0, 229, 255, 0.12);
+  --border: rgba(34, 211, 238, 0.12);
+  --border-focus: rgba(34, 211, 238, 0.45);
+  --glow-sm: 0 0 8px rgba(34, 211, 238, 0.10);
+  --glow-md: 0 0 20px rgba(34, 211, 238, 0.12);
 
   /* Radii */
   --r-sm: 6px;
@@ -50,8 +51,8 @@ body { overflow: hidden; }
   width: 100vw;
   height: 100vh;
   background:
-    radial-gradient(ellipse 900px 600px at 25% 18%, rgba(0, 229, 255, 0.045), transparent 60%),
-    radial-gradient(ellipse 700px 500px at 75% 72%, rgba(242, 51, 255, 0.035), transparent 60%),
+    radial-gradient(ellipse 900px 600px at 25% 18%, rgba(34, 211, 238, 0.045), transparent 60%),
+    radial-gradient(ellipse 700px 500px at 75% 72%, rgba(167, 139, 250, 0.035), transparent 60%),
     var(--bg);
 }
 
@@ -62,8 +63,8 @@ body { overflow: hidden; }
   inset: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(to right, rgba(0, 229, 255, 0.028) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(0, 229, 255, 0.022) 1px, transparent 1px);
+    linear-gradient(to right, rgba(34, 211, 238, 0.028) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(34, 211, 238, 0.022) 1px, transparent 1px);
   background-size: 48px 48px;
   opacity: 0.45;
   z-index: 0;
@@ -116,7 +117,7 @@ body { overflow: hidden; }
   height: 20px;
   border-radius: 50%;
   border: 2px solid var(--border-focus);
-  border-top-color: var(--neon-magenta);
+  border-top-color: var(--c-special);
   animation: ng-spin 650ms linear infinite;
 }
 
@@ -146,8 +147,8 @@ body { overflow: hidden; }
   animation: ng-toast-in 180ms var(--ease) both;
 }
 
-.ng-toast.good { border-color: rgba(168, 255, 0, 0.35); }
-.ng-toast.warn { border-color: rgba(255, 53, 69, 0.40); }
+.ng-toast.good { border-color: rgba(74, 222, 128, 0.35); }
+.ng-toast.warn { border-color: rgba(255, 59, 78, 0.40); }
 
 @keyframes ng-toast-in {
   from { transform: translateY(10px); opacity: 0; }
@@ -247,7 +248,7 @@ body { overflow: hidden; }
 }
 
 .ng-skill-node.active {
-  border-color: rgba(0, 229, 255, 0.35);
+  border-color: rgba(34, 211, 238, 0.35);
   box-shadow: var(--glow-md);
 }
 
@@ -256,7 +257,7 @@ body { overflow: hidden; }
 }
 
 .ng-skill-node.maxed {
-  border-color: rgba(168, 255, 0, 0.28);
+  border-color: rgba(74, 222, 128, 0.28);
 }
 
 .ng-skill-node-head {
@@ -274,8 +275,8 @@ body { overflow: hidden; }
   align-items: center;
   justify-content: center;
   border: 1px solid var(--border);
-  color: var(--neon-cyan);
-  background: rgba(0, 229, 255, 0.04);
+  color: var(--c-player);
+  background: rgba(34, 211, 238, 0.04);
 }
 
 .ng-skill-name {
@@ -346,7 +347,7 @@ body { overflow: hidden; }
 }
 
 .ng-skill-row.active {
-  background: rgba(0, 229, 255, 0.03);
+  background: rgba(34, 211, 238, 0.03);
 }
 
 .ng-skill-row.locked {
@@ -354,7 +355,7 @@ body { overflow: hidden; }
 }
 
 .ng-skill-row.maxed {
-  background: rgba(168, 255, 0, 0.02);
+  background: rgba(74, 222, 128, 0.02);
 }
 
 .ng-skill-row-left {
@@ -394,6 +395,329 @@ body { overflow: hidden; }
 .ng-skill-row-lock {
   font-size: 14px;
   opacity: 0.9;
+}
+
+/* ---------- Skill tree (Diablo-style graph) ----------------------------- */
+.ng-tree-scroll {
+  margin-top: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: rgba(12, 16, 36, 0.26);
+}
+
+.ng-tree-svg {
+  display: block;
+  flex: 0 0 auto;
+}
+
+.ng-tree-tier-label {
+  fill: var(--muted);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.ng-tree-tier-hint {
+  fill: #475569;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.ng-tree-edge {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.ng-tree-edge-met {
+  stroke: var(--c-player);
+  opacity: 0.65;
+}
+
+.ng-tree-edge-unmet {
+  stroke: #475569;
+  opacity: 0.45;
+}
+
+.ng-tree-node {
+  cursor: pointer;
+  color: #475569;
+}
+
+.ng-tree-node .ng-tree-hit {
+  fill: none;
+  pointer-events: all;
+}
+
+.ng-tree-node .ng-tree-select {
+  fill: none;
+  stroke: var(--c-player);
+  stroke-width: 2;
+  stroke-dasharray: 4 4;
+  opacity: 0;
+}
+
+.ng-tree-node.is-selected .ng-tree-select {
+  opacity: 0.9;
+}
+
+.ng-tree-node .ng-tree-ring {
+  fill: none;
+  stroke: #475569;
+  stroke-width: 2;
+}
+
+.ng-tree-node .ng-tree-select,
+.ng-tree-node .ng-tree-halo,
+.ng-tree-node .ng-tree-ring,
+.ng-tree-node .ng-tree-disc {
+  pointer-events: none;
+}
+
+.ng-tree-node .ng-tree-halo {
+  fill: #475569;
+  fill-opacity: 0;
+}
+
+.ng-tree-node .ng-tree-disc {
+  fill: #475569;
+  fill-opacity: 0.12;
+}
+
+.ng-tree-node .ng-tree-pips {
+  fill: #475569;
+  font-size: 10px;
+  letter-spacing: 1px;
+  pointer-events: none;
+}
+
+/* Locked: tier / prerequisite / Tier 1 cap not met -> gray, dim. */
+.ng-tree-state-locked {
+  color: #475569;
+  opacity: 0.55;
+}
+.ng-tree-state-locked .ng-tree-disc {
+  fill-opacity: 0.08;
+}
+
+/* Ready: unlocked and prereqs met, but no Skill Point right now. */
+.ng-tree-state-ready {
+  color: var(--c-player);
+  opacity: 0.72;
+}
+.ng-tree-state-ready .ng-tree-ring {
+  stroke: var(--c-player);
+  opacity: 0.6;
+}
+.ng-tree-state-ready .ng-tree-disc {
+  fill: var(--c-player);
+  fill-opacity: 0.05;
+}
+.ng-tree-state-ready .ng-tree-pips {
+  fill: var(--c-player);
+}
+
+/* Available: can be bought now -> cyan border + soft glow. */
+.ng-tree-state-available {
+  color: var(--c-player);
+}
+.ng-tree-state-available .ng-tree-ring {
+  stroke: var(--c-player);
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 6px var(--c-player));
+}
+.ng-tree-state-available .ng-tree-halo {
+  fill: var(--c-player);
+  fill-opacity: 0.10;
+}
+.ng-tree-state-available .ng-tree-disc {
+  fill: var(--c-player);
+  fill-opacity: 0.08;
+}
+.ng-tree-state-available .ng-tree-pips {
+  fill: var(--c-player);
+}
+
+/* Owned: rank > 0 and not max -> cyan filled ring. */
+.ng-tree-state-owned {
+  color: var(--c-player);
+}
+.ng-tree-state-owned .ng-tree-ring {
+  stroke: var(--c-player);
+  stroke-width: 5;
+}
+.ng-tree-state-owned .ng-tree-halo {
+  fill: var(--c-player);
+  fill-opacity: 0.07;
+}
+.ng-tree-state-owned .ng-tree-disc {
+  fill: var(--c-player);
+  fill-opacity: 0.14;
+}
+.ng-tree-state-owned .ng-tree-pips {
+  fill: var(--c-player);
+}
+
+/* Maxed: gold ring. */
+.ng-tree-state-maxed {
+  color: var(--c-reward);
+}
+.ng-tree-state-maxed .ng-tree-ring {
+  stroke: var(--c-reward);
+  stroke-width: 3;
+  filter: drop-shadow(0 0 6px var(--c-reward));
+}
+.ng-tree-state-maxed .ng-tree-halo {
+  fill: var(--c-reward);
+  fill-opacity: 0.10;
+}
+.ng-tree-state-maxed .ng-tree-disc {
+  fill: var(--c-reward);
+  fill-opacity: 0.12;
+}
+.ng-tree-state-maxed .ng-tree-pips {
+  fill: var(--c-reward);
+}
+
+.ng-tree-node:hover .ng-tree-ring {
+  stroke-width: 3;
+}
+
+/* Hover tooltip (desktop) */
+.ng-tree-tip {
+  position: fixed;
+  z-index: 10001;
+  max-width: 300px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-focus);
+  background: var(--bg-surface);
+  box-shadow: var(--glow-md);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+  display: none;
+}
+
+.ng-tree-tip-name {
+  font-weight: 900;
+  color: var(--c-player);
+  margin-bottom: 2px;
+}
+
+.ng-tree-tip-desc {
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.ng-tree-tip-rank {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+
+.ng-tree-tip-reqs {
+  margin-top: 4px;
+}
+
+.ng-tree-tip-req {
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.ng-tree-tip-req.is-met {
+  color: var(--c-player);
+}
+
+.ng-tree-tip-req.is-unmet {
+  color: #475569;
+}
+
+.ng-tree-tip-mark {
+  font-weight: 900;
+}
+
+.ng-tree-tip-lock {
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--c-reward);
+}
+
+/* Selected-node info panel (touch / click fallback, below the tree) */
+.ng-tree-panel {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: rgba(12, 16, 36, 0.45);
+}
+
+.ng-tree-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ng-tree-panel-name {
+  font-weight: 900;
+  font-size: 13px;
+  color: var(--c-player);
+}
+
+.ng-tree-panel-rank {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ng-tree-panel-desc {
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.ng-tree-panel-sub {
+  margin-top: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.ng-tree-panel-reqs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.ng-tree-panel-req {
+  font-size: 11px;
+}
+
+.ng-tree-panel-req.is-met {
+  color: var(--c-player);
+}
+
+.ng-tree-panel-req.is-unmet {
+  color: #475569;
+}
+
+.ng-tree-panel-lock {
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--c-reward);
+}
+
+.ng-tree-panel button {
+  margin-top: 10px;
 }
 
 /* ---------- Row / Stack ------------------------------------------------- */
@@ -455,8 +779,8 @@ input {
 
 input::placeholder { color: var(--muted); }
 input:focus {
-  border-color: var(--neon-cyan);
-  box-shadow: 0 0 0 2px rgba(0, 229, 255, 0.12);
+  border-color: var(--c-player);
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.12);
 }
 
 input[type="range"] {
@@ -464,7 +788,7 @@ input[type="range"] {
   appearance: none;
   height: 6px;
   border-radius: 999px;
-  background: rgba(0, 229, 255, 0.12);
+  background: rgba(34, 211, 238, 0.12);
   border: none;
   padding: 0;
   cursor: pointer;
@@ -473,9 +797,9 @@ input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 16px; height: 16px;
   border-radius: 50%;
-  background: var(--neon-cyan);
+  background: var(--c-player);
   border: 2px solid var(--bg);
-  box-shadow: 0 0 10px rgba(0, 229, 255, 0.35);
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.35);
 }
 
 /* ---------- Buttons ----------------------------------------------------- */
@@ -499,41 +823,41 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 .btn:hover {
-  background: rgba(0, 229, 255, 0.08);
-  border-color: var(--neon-cyan);
-  box-shadow: 0 0 12px rgba(0, 229, 255, 0.15);
+  background: rgba(34, 211, 238, 0.08);
+  border-color: var(--c-player);
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.15);
 }
 
 .btn:active { transform: scale(0.97); }
 
 .btn.is-selected,
 .btn[aria-pressed="true"] {
-  border-color: var(--neon-lime);
-  background: rgba(168, 255, 0, 0.08);
-  box-shadow: 0 0 10px rgba(168, 255, 0, 0.18);
-  color: var(--neon-lime);
+  border-color: var(--c-success);
+  background: rgba(74, 222, 128, 0.08);
+  box-shadow: 0 0 10px rgba(74, 222, 128, 0.18);
+  color: var(--c-success);
 }
 
 .btn-primary {
-  border-color: rgba(242, 51, 255, 0.50);
-  background: rgba(242, 51, 255, 0.10);
-  color: #f8c0ff;
+  border-color: rgba(34, 211, 238, 0.50);
+  background: rgba(34, 211, 238, 0.10);
+  color: #c9f6ff;
 }
 .btn-primary:hover {
-  background: rgba(242, 51, 255, 0.18);
-  border-color: var(--neon-magenta);
-  box-shadow: 0 0 14px rgba(242, 51, 255, 0.22);
+  background: rgba(34, 211, 238, 0.18);
+  border-color: var(--c-player);
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.22);
 }
 
 .btn-danger {
-  border-color: rgba(255, 53, 69, 0.55);
-  background: rgba(255, 53, 69, 0.08);
+  border-color: rgba(255, 59, 78, 0.55);
+  background: rgba(255, 59, 78, 0.08);
   color: #ffa0a8;
 }
 .btn-danger:hover {
-  background: rgba(255, 53, 69, 0.16);
+  background: rgba(255, 59, 78, 0.16);
   border-color: var(--danger);
-  box-shadow: 0 0 14px rgba(255, 53, 69, 0.22);
+  box-shadow: 0 0 14px rgba(255, 59, 78, 0.22);
 }
 
 .btn:disabled {
@@ -562,15 +886,15 @@ input[type="range"]::-webkit-slider-thumb {
   position: relative;
   width: min(520px, calc(100vw - 24px));
   border-radius: var(--r-lg);
-  border-color: rgba(0, 229, 255, 0.18);
+  border-color: rgba(34, 211, 238, 0.18);
   overflow: hidden;
   background:
-    radial-gradient(ellipse 500px 200px at 30% 0%, rgba(0, 229, 255, 0.07), transparent 65%),
-    radial-gradient(ellipse 400px 200px at 70% 0%, rgba(242, 51, 255, 0.05), transparent 65%),
+    radial-gradient(ellipse 500px 200px at 30% 0%, rgba(34, 211, 238, 0.07), transparent 65%),
+    radial-gradient(ellipse 400px 200px at 70% 0%, rgba(167, 139, 250, 0.05), transparent 65%),
     var(--bg-surface);
   box-shadow:
-    0 2px 40px rgba(0, 229, 255, 0.06),
-    0 0 80px rgba(242, 51, 255, 0.04),
+    0 2px 40px rgba(34, 211, 238, 0.06),
+    0 0 80px rgba(167, 139, 250, 0.04),
     inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
@@ -585,7 +909,7 @@ input[type="range"]::-webkit-slider-thumb {
 
 .ng-menu .panel-header {
   padding: 16px 20px 14px;
-  border-bottom: 1px solid rgba(0, 229, 255, 0.10);
+  border-bottom: 1px solid rgba(34, 211, 238, 0.10);
   background: transparent;
 }
 
@@ -599,11 +923,11 @@ input[type="range"]::-webkit-slider-thumb {
   font-weight: 900;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  background: linear-gradient(135deg, var(--neon-cyan), var(--neon-magenta));
+  background: linear-gradient(135deg, var(--c-player), var(--c-special));
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
-  filter: drop-shadow(0 0 18px rgba(0, 229, 255, 0.18));
+  filter: drop-shadow(0 0 18px rgba(34, 211, 238, 0.18));
 }
 
 .ng-menu-actions {
@@ -623,7 +947,7 @@ input[type="range"]::-webkit-slider-thumb {
   border-radius: 8px;
   font-size: 13px;
   font-weight: 700;
-  border-color: rgba(0, 229, 255, 0.10);
+  border-color: rgba(34, 211, 238, 0.10);
   background: rgba(10, 14, 30, 0.50);
   overflow: hidden;
 }
@@ -632,7 +956,7 @@ input[type="range"]::-webkit-slider-thumb {
   content: '';
   position: absolute;
   left: 0; top: 0; bottom: 0; width: 2px;
-  background: var(--neon-cyan);
+  background: var(--c-player);
   opacity: 0;
   transition: opacity 150ms var(--ease);
 }
@@ -640,8 +964,8 @@ input[type="range"]::-webkit-slider-thumb {
 .ng-menu-actions .btn:hover::before { opacity: 1; }
 
 .ng-menu-actions .btn:hover {
-  background: rgba(0, 229, 255, 0.06);
-  border-color: rgba(0, 229, 255, 0.28);
+  background: rgba(34, 211, 238, 0.06);
+  border-color: rgba(34, 211, 238, 0.28);
 }
 
 @media (max-width: 520px) {
@@ -674,13 +998,13 @@ input[type="range"]::-webkit-slider-thumb {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 0 8px rgba(255, 53, 69, 0.40);
+  box-shadow: 0 0 8px rgba(255, 59, 78, 0.40);
   pointer-events: none;
 }
 
-.ng-icon-cyan { color: var(--neon-cyan); }
-.ng-icon-magenta { color: var(--neon-magenta); }
-.ng-icon-lime { color: var(--neon-lime); }
+.ng-icon-player { color: var(--c-player); }
+.ng-icon-special { color: var(--c-special); }
+.ng-icon-success { color: var(--c-success); }
 
 .hud-contracts { padding: 0 8px; }
 
@@ -706,21 +1030,21 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 .ng-mod-icon-offense {
-  color: var(--neon-magenta);
-  border-color: rgba(242, 51, 255, 0.40);
-  background: rgba(242, 51, 255, 0.08);
+  color: var(--c-special);
+  border-color: rgba(167, 139, 250, 0.40);
+  background: rgba(167, 139, 250, 0.08);
 }
 
 .ng-mod-icon-defense {
-  color: var(--neon-cyan);
-  border-color: rgba(0, 229, 255, 0.40);
-  background: rgba(0, 229, 255, 0.08);
+  color: var(--c-player);
+  border-color: rgba(34, 211, 238, 0.40);
+  background: rgba(34, 211, 238, 0.08);
 }
 
 .ng-mod-icon-utility {
-  color: var(--neon-lime);
-  border-color: rgba(168, 255, 0, 0.40);
-  background: rgba(168, 255, 0, 0.08);
+  color: var(--c-success);
+  border-color: rgba(74, 222, 128, 0.40);
+  background: rgba(74, 222, 128, 0.08);
 }
 
 /* ---------- HUD (In-Game) ----------------------------------------------- */
@@ -744,7 +1068,7 @@ input[type="range"]::-webkit-slider-thumb {
   gap: 0;
   padding: 4px 10px;
   border-radius: var(--r-sm);
-  border: 1px solid rgba(0, 229, 255, 0.06);
+  border: 1px solid rgba(34, 211, 238, 0.06);
   background: rgba(10, 14, 30, 0.35);
   min-width: 0;
 }
@@ -763,9 +1087,9 @@ input[type="range"]::-webkit-slider-thumb {
   letter-spacing: -0.01em;
 }
 
-.kv.kv-cyan .v { color: var(--neon-cyan); }
-.kv.kv-magenta .v { color: var(--neon-magenta); }
-.kv.kv-lime .v { color: var(--neon-lime); }
+.kv.kv-player .v { color: var(--c-player); }
+.kv.kv-special .v { color: var(--c-special); }
+.kv.kv-reward .v { color: var(--c-reward); }
 
 .ng-resources-bar {
   display: flex;
@@ -816,14 +1140,14 @@ input[type="range"]::-webkit-slider-thumb {
   height: 100%;
   width: 0%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--neon-cyan), var(--neon-lime));
+  background: linear-gradient(90deg, var(--c-player), var(--c-success));
   transition: width 300ms var(--ease);
-  box-shadow: 0 0 8px rgba(0, 229, 255, 0.25);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.25);
 }
 
 .bar.warn > .fill {
-  background: linear-gradient(90deg, var(--danger), var(--neon-magenta));
-  box-shadow: 0 0 8px rgba(255, 53, 69, 0.25);
+  background: linear-gradient(90deg, var(--danger), var(--c-reward));
+  box-shadow: 0 0 8px rgba(255, 59, 78, 0.25);
 }
 
 /* ---------- Bottom Bar -------------------------------------------------- */
@@ -846,13 +1170,13 @@ input[type="range"]::-webkit-slider-thumb {
   touch-action: pan-y;
   pointer-events: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(0, 229, 255, 0.15) transparent;
+  scrollbar-color: rgba(34, 211, 238, 0.15) transparent;
 }
 
 .ui-center::-webkit-scrollbar { width: 5px; }
 .ui-center::-webkit-scrollbar-track { background: transparent; }
 .ui-center::-webkit-scrollbar-thumb {
-  background: rgba(0, 229, 255, 0.18);
+  background: rgba(34, 211, 238, 0.18);
   border-radius: 999px;
 }
 

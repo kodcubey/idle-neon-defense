@@ -6,10 +6,11 @@ export const defaultConfig: GameConfig = {
     palette: {
       bg: '#070812',
       panelRGBA: 'rgba(14,18,38,0.72)',
-      neonCyan: '#22F5FF',
-      neonMagenta: '#FF2BD6',
-      neonLime: '#B6FF2E',
-      danger: '#FF3B3B',
+      player: '#22D3EE',
+      special: '#A78BFA',
+      reward: '#FBBF24',
+      success: '#4ADE80',
+      danger: '#FF3B4E',
       text: '#EAF0FF',
     },
     tipsTR: [
@@ -83,7 +84,6 @@ export const defaultConfig: GameConfig = {
     // Tuned up to keep early-game motivation (17 Şubat 2026).
     p0: 7.5,
     pointsGrowthPer10: 1.22,
-    paladyumDropRate: 0.03,
 
     enableEscapeDamage: true,
     escapeDamage: 1.4,
@@ -189,12 +189,12 @@ export const defaultConfig: GameConfig = {
 
   enemies: {
     types: [
-      { id: 'V1', nameTR: 'Vector', color: '#22F5FF', hpMult: 1.0, armorMult: 1.0, baseSpeed: 58 },
-      { id: 'PR', nameTR: 'Prism', color: '#FF2BD6', hpMult: 1.25, armorMult: 1.1, baseSpeed: 52 },
-      { id: 'IO', nameTR: 'Ion', color: '#B6FF2E', hpMult: 0.85, armorMult: 0.9, baseSpeed: 68 },
-      { id: 'NX', nameTR: 'Nexus', color: '#EAF0FF', hpMult: 1.6, armorMult: 1.25, baseSpeed: 46 },
-      { id: 'CR', nameTR: 'Chrome', color: '#7A7CFF', hpMult: 1.05, armorMult: 1.55, baseSpeed: 50 },
-      { id: 'PH', nameTR: 'Phase', color: '#FFB000', hpMult: 0.95, armorMult: 0.85, baseSpeed: 74 },
+      { id: 'V1', nameTR: 'Vector', color: '#FF6B5E', sides: 0, hpMult: 1.0, armorMult: 1.0, baseSpeed: 58 },
+      { id: 'PR', nameTR: 'Prism', color: '#FF8A2B', sides: 4, hpMult: 1.25, armorMult: 1.1, baseSpeed: 52 },
+      { id: 'IO', nameTR: 'Ion', color: '#FF5FA8', sides: 3, hpMult: 0.85, armorMult: 0.9, baseSpeed: 68 },
+      { id: 'NX', nameTR: 'Nexus', color: '#FFB5A0', sides: 6, hpMult: 1.6, armorMult: 1.25, baseSpeed: 46 },
+      { id: 'CR', nameTR: 'Chrome', color: '#B8C0D0', sides: 8, hpMult: 1.05, armorMult: 1.55, baseSpeed: 50 },
+      { id: 'PH', nameTR: 'Phase', color: '#D6336C', sides: 5, hpMult: 0.95, armorMult: 0.85, baseSpeed: 74 },
     ],
   },
 

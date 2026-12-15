@@ -489,21 +489,6 @@ export function calcPointsReward(wave: number, cfg: GameConfig): number {
   return Math.max(1, Math.ceil(cfg.progression.p0 * Math.pow(cfg.progression.pointsGrowthPer10, tier)))
 }
 
-export function calcPaladyumDropChancePerKill(args: { wave: number; spawnCount: number; cfg: GameConfig }): number {
-  const { wave, spawnCount, cfg } = args
-  const N = Math.max(1, Math.floor(spawnCount))
-
-  // Deterministic "drop" model (no RNG): we convert the old per-wave Paladyum baseline
-  // into a per-kill probability, so expected Paladyum per wave is:
-  //   E[points] ~= paladyumDropRate * basePointsPerWave
-  // where basePointsPerWave follows p0 / pointsGrowthPer10 tiering.
-  const basePointsPerWave = calcPointsReward(wave, cfg)
-  const chance = (cfg.progression.paladyumDropRate * basePointsPerWave) / N
-
-  // Safety clamp: even at high tiers, keep it a "rare" event.
-  return clamp(chance, 0, 0.25)
-}
-
 export function calcPaladyumRewardForWave(state: GameState, wave: number, cfg: GameConfig): { reward: number; nextCarry: number } {
   // Paladyum (meta currency) reward:
   // - Deterministic, every wave.
