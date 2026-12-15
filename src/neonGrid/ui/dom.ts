@@ -1,3 +1,5 @@
+import { icon, type IconName } from './icons'
+
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag)
   if (className) node.className = className
@@ -17,17 +19,18 @@ export function clear(node: HTMLElement) {
 }
 
 export function hr(): HTMLDivElement {
-  const d = el('div')
-  d.style.height = '1px'
-  d.style.background = 'rgba(0,229,255,0.08)'
-  d.style.margin = '10px 0'
-  return d
+  return el('div', 'ng-hr')
 }
 
-export function kv(k: string, v: string, mono = false, extraClass?: string): HTMLDivElement {
+export function kv(k: string, v: string, mono = false, extraClass?: string, iconName?: IconName): HTMLDivElement {
   const box = el('div', 'kv' + (extraClass ? ` ${extraClass}` : ''))
   const kk = el('div', 'k')
-  kk.textContent = k
+  if (iconName) {
+    const ic = el('span', 'kv-icon')
+    ic.innerHTML = icon(iconName, 12)
+    kk.appendChild(ic)
+  }
+  kk.appendChild(document.createTextNode(k))
   const vv = el('div', 'v' + (mono ? ' mono' : ''))
   vv.textContent = v
   box.append(kk, vv)

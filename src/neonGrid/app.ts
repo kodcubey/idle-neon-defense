@@ -23,7 +23,7 @@ export async function createNeonGridApp(mount: NeonGridMount) {
     hasOffline: false,
     elapsedSec: 0,
     offlineWaves: 0,
-    estimatedKillRatioNoteTR: '—',
+    estimatedKillRatioNoteTR: 'Waves are estimated from elapsed time.',
     gainedGold: 0,
     factorApplied: 0,
     stateAfter: initialState,

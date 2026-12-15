@@ -126,7 +126,7 @@ function effectsToDescription(e: SkillEffects, maxRank: 1 | 2 | 3): string {
   if (e.xpPct) parts.push(`${fmtPct(e.xpPct)} XP gain`)
   if (e.cooldownDiscountPct) parts.push(`${fmtPct(-e.cooldownDiscountPct)} skill cooldowns`)
 
-  const body = parts.length > 0 ? parts.join(', ') : '—'
+  const body = parts.length > 0 ? parts.join(', ') : 'None'
   if (maxRank === 1) return `Gain: ${body}.`
   return `Each rank: ${body}.`
 }
@@ -455,7 +455,7 @@ export const SKILLS: SkillDef[] = linkSkillTree([
     branch: 'attack',
     tier: 2,
     name: 'Combo Momentum',
-    description: 'On consecutive hits (max 5 stacks): each stack +1% damage (max +5%). Miss resets.',
+    description: 'Each consecutive hit adds +1% damage. Max 5 stacks (+5%). Miss resets.',
     icon: icon(`<path d="M6 16c2-6 4-8 12-8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
       <path d="M16 6l2 2-2 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
       <path d="M6 18h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity="0.55"/>`),
@@ -680,7 +680,7 @@ export const SKILLS: SkillDef[] = linkSkillTree([
     tier: 1,
     name: 'Nano Weave',
     effects: { repairPct: 0.17, hpPct: 0.01 },
-    description: 'Each rank: +17% repair effectiveness and +1% max HP (max +34% repair, +2% HP).',
+    description: 'Each rank: +17% repair and +1% max HP. Max +34% repair, +2% HP.',
     icon: icon(`<path d="M7 7h10v10H7V7Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
       <path d="M7 12h10" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
       <path d="M12 7v10" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity="0.55"/>`),
@@ -691,7 +691,7 @@ export const SKILLS: SkillDef[] = linkSkillTree([
     branch: 'defense',
     tier: 2,
     name: 'Guard Step',
-    description: 'Every 10s, the next escape hit deals -20% damage (single-hit shield).',
+    description: 'Every 10s, the next escape hit deals -20% damage. Blocks one hit.',
     icon: icon(`<path d="M7 20v-7a5 5 0 0 1 10 0v7" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
       <path d="M9 20h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`),
     maxRank: 1,
@@ -711,7 +711,7 @@ export const SKILLS: SkillDef[] = linkSkillTree([
     branch: 'defense',
     tier: 2,
     name: 'Shock Absorbers',
-    description: 'While below 50% HP: escape damage taken -5% per rank (max -10%).',
+    description: 'Under 50% HP: escape damage taken -5% per rank. Max -10%.',
     icon: icon(`<path d="M8 4v16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
       <path d="M16 4v16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
       <path d="M8 8h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
@@ -885,7 +885,7 @@ export const SKILLS: SkillDef[] = linkSkillTree([
     branch: 'utility',
     tier: 4,
     name: 'Tactical Relay',
-    description: 'Wave start: 6s +10% range (radar ping).',
+    description: 'Wave start: +10% range for 6s.',
     icon: icon(`<path d="M12 21a9 9 0 1 0-9-9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
       <path d="M12 12l7-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
       <path d="M12 12l-4 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity="0.55"/>`),

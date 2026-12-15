@@ -3,6 +3,7 @@ import type { NeonGridGame } from '../phaser/createGame'
 import type { SimPublic } from '../sim/SimEngine'
 import { createNewState } from '../persistence/save'
 import { btn, clear, el, hr, kv } from './dom'
+import { icon, type IconName } from './icons'
 import { formatNumber, formatPaladyumInt, formatPct, formatTimeHhMmSs, formatTimeMMSS } from './format'
 import {
   baseDmg,
@@ -240,7 +241,7 @@ export function createUIStateMachine(args: UIArgs) {
     spin.className = 'ng-spinner'
 
     const txt = el('div', 'muted')
-    txt.textContent = 'Please wait…'
+    txt.textContent = 'Please wait.'
 
     row.append(spin, txt)
     b.appendChild(row)
@@ -421,43 +422,23 @@ export function createUIStateMachine(args: UIArgs) {
   }
 
   function renderBoot() {
-    const wrap = el('div', 'ng-menu-layout')
+    const wrap = el('div', 'ng-menu-layout ng-screen ng-screen-boot')
 
-    const panel = el('div', 'panel ng-menu')
-    panel.style.pointerEvents = 'auto'
-
-    const header = el('div', 'panel-header')
-    const title = el('div', 'ng-menu-title')
+    const title = el('div', 'ng-menu-title ng-screen-title')
     title.textContent = 'NEON GRID'
-    header.appendChild(title)
 
-    const badge = el('div', 'muted mono')
-    badge.style.fontSize = '10px'
-    badge.textContent = 'NO RNG'
-    header.appendChild(badge)
-
-    const body = el('div', 'panel-body')
-    const p = el('div', 'muted')
-    p.textContent = 'Initializing deterministic simulation…'
-    p.style.marginBottom = '12px'
-
-    const bar = el('div', 'bar')
-    bar.style.height = '4px'
+    const bar = el('div', 'bar ng-screen-boot-bar')
     const fill = el('div', 'fill')
     fill.style.width = '0%'
     bar.appendChild(fill)
 
-    const tip = el('div', 'muted')
-    tip.style.marginTop = '12px'
-    tip.style.fontSize = '11px'
+    const tip = el('div', 'muted ng-screen-boot-tip')
 
-    const tips = config.ui.tipsTR
+    const tips = config.ui.tips
     const dayIndex = Math.floor(Date.now() / 86400_000)
     tip.textContent = `Tip: ${tips[dayIndex % tips.length]}`
 
-    body.append(p, bar, tip)
-    panel.append(header, body)
-    wrap.appendChild(panel)
+    wrap.append(title, bar, tip)
     center.appendChild(wrap)
 
     // Deterministic-ish animation not used for gameplay; purely visual.
@@ -482,46 +463,32 @@ export function createUIStateMachine(args: UIArgs) {
     bar.append(
       kv('Level', String(lvl), true, 'kv-player'),
       kv('XP', `${xp}/${nextXP}`, true, 'kv-player'),
-      kv('Skill Pts', String(sp), true, sp > 0 ? 'kv-special' : undefined),
+      kv('Skill points', String(sp), true, sp > 0 ? 'kv-special' : undefined),
       kv('Palladium', pal, true, 'kv-special'),
     )
     return bar
   }
 
   function renderMenu() {
-    const layout = el('div', 'ng-menu-layout')
+    const layout = el('div', 'ng-menu-layout ng-screen ng-screen-menu')
 
-    const panel = el('div', 'panel ng-menu')
-
-    const header = el('div', 'panel-header')
-    const title = el('div', 'ng-menu-title')
+    const title = el('div', 'ng-menu-title ng-screen-title')
     title.textContent = 'NEON GRID'
-    header.appendChild(title)
 
-    const ver = el('div', 'muted mono')
-    ver.textContent = `v${config.version}`
-    header.appendChild(ver)
+    const subtitle = el('div', 'muted ng-screen-subtitle')
+    subtitle.textContent = 'Deterministic. No randomness.'
 
-    const body = el('div', 'panel-body')
+    const resources = el('div', 'ng-screen-resources')
+    resources.appendChild(renderResourcesBar(lastState as any))
 
-    const infoRow = el('div')
-    infoRow.style.marginBottom = '14px'
-    infoRow.appendChild(renderResourcesBar(lastState as any))
-    const note = el('div', 'muted')
-    note.style.fontSize = '11px'
-    note.style.marginTop = '6px'
-    note.textContent = 'Deterministic • No RNG'
-    infoRow.appendChild(note)
+    const list = el('div', 'ng-menu-actions ng-screen-menu-list')
 
-    const row = el('div', 'ng-menu-actions')
-    row.style.marginTop = '0'
-
-    const menuBtn = (label: string, iconSVG: string, iconTone: 'player' | 'special' | 'success', extraClass?: string) => {
-      const b = btn('', 'btn' + (extraClass ? ` ${extraClass}` : ''))
+    const menuBtn = (label: string, iconName: IconName, extraClass?: string) => {
+      const b = btn('', 'btn ng-screen-menu-btn' + (extraClass ? ` ${extraClass}` : ''))
       b.textContent = ''
 
-      const ic = el('span', `ng-btn-icon ng-icon-${iconTone}`)
-      ic.innerHTML = iconSVG
+      const ic = el('span', 'ng-btn-icon')
+      ic.innerHTML = icon(iconName)
 
       const tx = el('span', 'ng-btn-label')
       tx.textContent = label
@@ -530,76 +497,14 @@ export function createUIStateMachine(args: UIArgs) {
       return b
     }
 
-    const iconPlay = `
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M9 7.2v9.6c0 .7.8 1.1 1.4.7l8-4.8c.6-.4.6-1.2 0-1.6l-8-4.8c-.6-.4-1.4 0-1.4.9Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
-      </svg>
-    `
-
-    const iconHex = `
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M8 3.8 16 3.8 20.2 10.9 16 20.2 8 20.2 3.8 10.9 8 3.8Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
-        <path d="M8.8 10.6 11.3 8.1 15.9 12.7 13.4 15.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-      </svg>
-    `
-
-    const iconTower = `
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M12 3 6.5 7v5.4c0 4.3 2.7 7.9 5.5 8.6 2.8-.7 5.5-4.3 5.5-8.6V7L12 3Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
-        <path d="M9 10h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-        <path d="M10 14h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-      </svg>
-    `
-
-    const iconChart = `
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M5 19V5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-        <path d="M5 19h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-        <path d="M8 16v-5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-        <path d="M12 16v-8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-        <path d="M16 16v-3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-      </svg>
-    `
-
-    const iconGear = `
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z" stroke="currentColor" stroke-width="2"/>
-        <path d="M19.5 13.2v-2.4l-2.1-.6a7.9 7.9 0 0 0-.7-1.2l1-1.9-1.7-1.7-1.9 1a7.9 7.9 0 0 0-1.2-.7L13.2 4.5h-2.4l-.6 2.1a7.9 7.9 0 0 0-1.2.7l-1.9-1L5.4 8.1l1 1.9a7.9 7.9 0 0 0-.7 1.2l-2.1.6v2.4l2.1.6c.2.4.4.8.7 1.2l-1 1.9 1.7 1.7 1.9-1c.4.3.8.5 1.2.7l.6 2.1h2.4l.6-2.1c.4-.2.8-.4 1.2-.7l1.9 1 1.7-1.7-1-1.9c.3-.4.5-.8.7-1.2l2.1-.6Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
-      </svg>
-    `
-
-    const iconSkills = `
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M12 3v18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-        <path d="M12 7c-4 0-7 2-8 5 1 3 4 5 8 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M12 7c4 0 7 2 8 5-1 3-4 5-8 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
-      </svg>
-    `
-
-    const iconLab = `
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M10 3v6l-4.5 8.2A3 3 0 0 0 8.1 21h7.8a3 3 0 0 0 2.6-3.8L14 9V3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M9 13h6" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
-      </svg>
-    `
-
-    const iconInfo = `
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z" stroke="currentColor" stroke-width="2"/>
-        <path d="M12 10.5V17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-        <path d="M12 7.5h.01" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
-      </svg>
-    `
-
-
-    const newRun = menuBtn('New Run', iconPlay, 'success')
+    const newRun = menuBtn('New Run', 'play')
     newRun.onclick = () => {
       if (!game) return
       game.newRun()
       setScreen('hud')
     }
 
-    const skills = menuBtn('Skills', iconSkills, 'special')
+    const skills = menuBtn('Skills', 'skills')
     {
       const sp = Math.max(0, Math.floor((lastState as any)?.skills?.skillPoints ?? 0))
       if (sp > 0) {
@@ -615,7 +520,7 @@ export function createUIStateMachine(args: UIArgs) {
       })()
     }
 
-    const skillCardsBtn = menuBtn('Skill Cards', iconSkills, 'player')
+    const skillCardsBtn = menuBtn('Skill Cards', 'cards')
     skillCardsBtn.onclick = () => {
       void (async () => {
         if (game) game.setPaused(true)
@@ -623,7 +528,7 @@ export function createUIStateMachine(args: UIArgs) {
       })()
     }
 
-    const labBtn = menuBtn('Lab', iconLab, 'success')
+    const labBtn = menuBtn('Lab', 'labs')
     labBtn.onclick = () => {
       void (async () => {
         if (game) game.setPaused(true)
@@ -631,42 +536,42 @@ export function createUIStateMachine(args: UIArgs) {
       })()
     }
 
-    const stats = menuBtn('Stats', iconChart, 'player')
+    const stats = menuBtn('Stats', 'stats')
     stats.onclick = () => {
       if (game) game.setPaused(true)
       showStatsModal()
     }
 
-    const settings = menuBtn('Settings', iconGear, 'special')
+    const settings = menuBtn('Settings', 'settings')
     settings.onclick = () => {
       if (game) game.setPaused(true)
       showSettingsModal()
     }
 
-    const how = menuBtn('How to Play', iconInfo, 'player')
+    const how = menuBtn('How to Play', 'help')
     how.onclick = () => {
       if (game) game.setPaused(true)
       showHowToPlayModal()
     }
 
-    const tower = menuBtn('Tower', iconTower, 'special')
+    const tower = menuBtn('Tower', 'dps')
     tower.onclick = () => {
       if (game) game.setPaused(true)
       showTowerModal()
     }
 
-    const metaUpg = menuBtn('Meta Upgrades', iconHex, 'success')
+    const metaUpg = menuBtn('Meta Upgrades', 'upgrades')
     metaUpg.onclick = () => {
       if (!lastState) return
       void showMetaUpgradesModal()
     }
 
-    row.append(newRun, metaUpg, skills, skillCardsBtn, labBtn, tower, stats, settings, how)
+    list.append(newRun, metaUpg, skills, skillCardsBtn, labBtn, tower, stats, settings, how)
 
-    body.append(infoRow, row)
+    const ver = el('div', 'muted mono ng-screen-version')
+    ver.textContent = `v${config.version}`
 
-    panel.append(header, body)
-    layout.appendChild(panel)
+    layout.append(title, subtitle, resources, list, ver)
     center.appendChild(layout)
   }
 
@@ -674,12 +579,10 @@ export function createUIStateMachine(args: UIArgs) {
     if (!lastState || !game) return
 
     const modal = el('div', 'panel ng-meta-modal')
-    modal.style.width = 'min(760px, calc(100vw - 20px))'
-    modal.style.pointerEvents = 'auto'
 
     const h = el('div', 'panel-header')
-    const title = el('div')
-    title.textContent = 'Meta Upgrades (Permanent)'
+    const title = el('div', 'ng-meta-title')
+    title.textContent = 'Meta Upgrades'
     const close = btn('Close', 'btn')
     const overlay = mountModal(modal)
     close.onclick = () => {
@@ -737,21 +640,16 @@ export function createUIStateMachine(args: UIArgs) {
       const atMax = level >= maxL
       const nextCost = atMax ? 'MAX' : formatNumber(metaUpgradeCostPoints(key, level, config), lastState?.settings.numberFormat ?? 'suffix')
 
-      const card = el('div', 'panel ng-meta-row')
-      const ch = el('div', 'panel-header ng-meta-row-head')
-      const leftHead = el('div', 'ng-meta-row-title')
-      leftHead.textContent = label
-      const rightHead = el('div', 'muted mono ng-meta-row-level')
-      rightHead.textContent = `Lv ${level}${Number.isFinite(maxL) ? ` / ${maxL}` : ''}`
-      ch.append(leftHead, rightHead)
+      const row = el('div', 'ng-meta-row')
 
-      const cb = el('div', 'panel-body ng-meta-row-body')
-      const info = el('div', 'ng-meta-row-info')
-      const costLabel = el('div', 'muted mono')
-      costLabel.textContent = 'Next cost'
-      const costVal = el('div', 'mono ng-meta-row-cost')
-      costVal.textContent = String(nextCost)
-      info.append(costLabel, costVal)
+      const head = el('div', 'ng-meta-row-head')
+      const name = el('div', 'ng-meta-row-title')
+      name.textContent = label
+      const lvl = el('div', 'muted mono ng-meta-row-level')
+      lvl.textContent = `Lv ${level}${Number.isFinite(maxL) ? ` / ${maxL}` : ''}`
+      head.append(name, lvl)
+
+      const body = el('div', 'ng-meta-row-body')
 
       const controls = el('div', 'ng-meta-controls')
       const b1 = btn('+1', 'btn')
@@ -780,6 +678,14 @@ export function createUIStateMachine(args: UIArgs) {
         b10.disabled = !canAffordMetaN(10)
         bM.disabled = !canAffordMetaN(1)
       }
+
+      const affordable = !atMax && canAffordMetaN(1)
+      const info = el('div', 'ng-meta-row-info')
+      const costLabel = el('div', 'muted ng-meta-row-label')
+      costLabel.textContent = 'Next cost'
+      const costVal = el('div', 'mono ng-meta-row-cost' + (affordable ? ' is-affordable' : ''))
+      costVal.textContent = String(nextCost)
+      info.append(costLabel, costVal)
 
       const doBuy = async (amt: 1 | 10 | 'max', elBtn: HTMLButtonElement) => {
         if (!game) {
@@ -811,25 +717,25 @@ export function createUIStateMachine(args: UIArgs) {
       bM.onclick = () => void doBuy('max', bM)
 
       controls.append(b1, b10, bM)
-      cb.append(info, controls)
-      card.append(ch, cb)
-      return card
+      body.append(info, controls)
+      row.append(head, body)
+      return row
     }
 
     if (upgradesTab === 'attack') {
       b.append(renderMetaRow('Damage', 'damage'))
-      b.append(renderMetaRow('Attack Speed', 'fireRate'))
+      b.append(renderMetaRow('Attack speed', 'fireRate'))
       b.append(renderMetaRow('Crit', 'crit'))
       b.append(renderMetaRow('Multi-shot', 'multiShot'))
-      b.append(renderMetaRow('Armor Piercing', 'armorPierce'))
+      b.append(renderMetaRow('Armor piercing', 'armorPierce'))
     } else if (upgradesTab === 'defense') {
       b.append(renderMetaRow('Base HP', 'baseHP'))
-      b.append(renderMetaRow('Slow Field', 'slow'))
-      b.append(renderMetaRow('Fortify (Escape DR)', 'fortify'))
-      b.append(renderMetaRow('Repair (Regen)', 'repair'))
+      b.append(renderMetaRow('Slow field', 'slow'))
+      b.append(renderMetaRow('Fortify (escape reduction)', 'fortify'))
+      b.append(renderMetaRow('Repair (regen)', 'repair'))
     } else {
       b.append(renderMetaRow('Range', 'range'))
-      b.append(renderMetaRow('Gold Finder', 'gold'))
+      b.append(renderMetaRow('Gold finder', 'gold'))
     }
 
     modal.append(h, b)
@@ -863,9 +769,7 @@ export function createUIStateMachine(args: UIArgs) {
     const state = g.getSnapshot()
     lastState = state
 
-    const modal = el('div', 'panel')
-    modal.style.width = 'min(760px, calc(100vw - 20px))'
-    modal.style.pointerEvents = 'auto'
+    const modal = el('div', 'panel ng-lab-modal')
 
     const overlay = mountModal(modal)
     let closed = false
@@ -880,7 +784,7 @@ export function createUIStateMachine(args: UIArgs) {
     }
 
     const h = el('div', 'panel-header')
-    const title = el('div')
+    const title = el('div', 'ng-lab-title')
     title.textContent = 'Lab'
     const close = btn('Close', 'btn')
     close.onclick = () => {
@@ -890,26 +794,43 @@ export function createUIStateMachine(args: UIArgs) {
     }
     h.append(title, close)
 
-    const b = el('div', 'panel-body')
+    const b = el('div', 'panel-body ng-lab-body')
 
     const nowUTC = Date.now()
     const lab = finalizeResearchIfComplete(sanitizeLabState((state as any).lab), nowUTC)
     const active = lab?.research ?? null
 
     const bal = renderResourcesBar(state as any)
-    bal.style.marginBottom = '10px'
-    b.appendChild(bal)
+    bal.classList.add('ng-lab-balance')
+
+    const sepEl = () => el('span', 'ng-lab-sep')
+    const monoSpan = (text: string) => {
+      const s = el('span', 'mono')
+      s.textContent = text
+      return s
+    }
 
     const labPanel = el('div', 'ng-lab-panel')
     const labHead = el('div', 'ng-lab-head')
-    labHead.innerHTML = `<div style="font-weight:900; letter-spacing:0.03em">Research</div><div class="muted" style="font-size:11px">Real-time research • Costs Palladium</div>`
+    const labHeadTitle = el('div', 'ng-lab-head-title')
+    labHeadTitle.textContent = 'Research'
+    const labHeadNote = el('div', 'muted ng-lab-head-note')
+    labHeadNote.append(
+      document.createTextNode('Research runs in real time'),
+      sepEl(),
+      document.createTextNode('Costs Palladium'),
+    )
+    labHead.append(labHeadTitle, labHeadNote)
+    labPanel.append(labHead)
+
+    b.append(bal, labPanel)
 
     const labelForKey: Record<TowerUpgradeKey, string> = {
       damage: 'Damage',
-      fireRate: 'Fire Rate',
+      fireRate: 'Fire rate',
       crit: 'Crit',
-      multiShot: 'Multi Shot',
-      armorPierce: 'Armor Pierce',
+      multiShot: 'Multi-shot',
+      armorPierce: 'Armor piercing',
       baseHP: 'Base HP',
       slow: 'Slow',
       fortify: 'Fortify',
@@ -927,53 +848,58 @@ export function createUIStateMachine(args: UIArgs) {
       return v.toFixed(3)
     }
 
+    const arrowHtml = `<span class="ng-lab-arrow">${icon('arrow-right')}</span>`
+    const sepHtml = '<span class="ng-lab-sep"></span>'
+
     const coefHtml = (key: TowerUpgradeKey, multNow: number, multNext: number): string => {
       const m0 = Math.max(0, multNow)
       const m1 = Math.max(0, multNext)
+      const pair = (v0: number, v1: number) =>
+        `<span class="mono">${fmtCoef(v0)}</span>${arrowHtml}<span class="mono">${fmtCoef(v1)}</span>`
       switch (key) {
         case 'damage': {
           const base = config.progression.dmgGrowthD
-          return `Growth: <span class="mono">${fmtCoef(base * m0)}</span> → <span class="mono">${fmtCoef(base * m1)}</span>`
+          return `Growth: ${pair(base * m0, base * m1)}`
         }
         case 'fireRate': {
           const base = config.progression.fireRateLogK
-          return `k: <span class="mono">${fmtCoef(base * m0)}</span> → <span class="mono">${fmtCoef(base * m1)}</span>`
+          return `Rate: ${pair(base * m0, base * m1)}`
         }
         case 'range': {
           const base = config.tower.rangeGrowth
-          return `Per Lv: <span class="mono">${fmtCoef(base * m0)}</span> → <span class="mono">${fmtCoef(base * m1)}</span>`
+          return `Per level: ${pair(base * m0, base * m1)}`
         }
         case 'baseHP': {
           const base = config.tower.baseHPGrowth
-          return `Growth: <span class="mono">${fmtCoef(base * m0)}</span> → <span class="mono">${fmtCoef(base * m1)}</span>`
+          return `Growth: ${pair(base * m0, base * m1)}`
         }
         case 'armorPierce': {
           const base = config.tower.upgrades.armorPiercePerLevel
-          return `Per Lv: <span class="mono">${fmtCoef(base * m0)}</span> → <span class="mono">${fmtCoef(base * m1)}</span>`
+          return `Per level: ${pair(base * m0, base * m1)}`
         }
         case 'slow': {
           const base = config.tower.upgrades.slowPerLevel
-          return `Per Lv: <span class="mono">${fmtCoef(base * m0)}</span> → <span class="mono">${fmtCoef(base * m1)}</span>`
+          return `Per level: ${pair(base * m0, base * m1)}`
         }
         case 'fortify': {
           const base = config.tower.upgrades.fortifyPerLevel
-          return `Per Lv: <span class="mono">${fmtCoef(base * m0)}</span> → <span class="mono">${fmtCoef(base * m1)}</span>`
+          return `Per level: ${pair(base * m0, base * m1)}`
         }
         case 'repair': {
           const base = config.tower.upgrades.repairPctPerSecPerLevel
-          return `Per Lv: <span class="mono">${fmtCoef(base * m0)}</span> → <span class="mono">${fmtCoef(base * m1)}</span>`
+          return `Per level: ${pair(base * m0, base * m1)}`
         }
         case 'gold': {
           const base = config.tower.upgrades.goldMultPerLevel
-          return `Per Lv: <span class="mono">${fmtCoef(base * m0)}</span> → <span class="mono">${fmtCoef(base * m1)}</span>`
+          return `Per level: ${pair(base * m0, base * m1)}`
         }
         case 'crit': {
           const baseReduce = config.tower.upgrades.critEveryNReducePerLevel
           const baseMult = config.tower.upgrades.critMultPerLevel
-          return `Reduce: <span class="mono">${fmtCoef(baseReduce * m0)}</span> → <span class="mono">${fmtCoef(baseReduce * m1)}</span> • Mult: <span class="mono">${fmtCoef(baseMult * m0)}</span> → <span class="mono">${fmtCoef(baseMult * m1)}</span>`
+          return `Every: ${pair(baseReduce * m0, baseReduce * m1)}${sepHtml}Multiplier: ${pair(baseMult * m0, baseMult * m1)}`
         }
         case 'multiShot': {
-          return `Level mult: <span class="mono">x${m0.toFixed(2)}</span> → <span class="mono">x${m1.toFixed(2)}</span>`
+          return `Level multiplier: <span class="mono">x${m0.toFixed(2)}</span>${arrowHtml}<span class="mono">x${m1.toFixed(2)}</span>`
         }
       }
     }
@@ -984,35 +910,39 @@ export function createUIStateMachine(args: UIArgs) {
       { title: 'Utility', keys: ['range', 'gold'] },
     ]
 
-    const makeCard = (key: TowerUpgradeKey) => {
-      const card = el('div', 'ng-lab-card')
+    const makeRow = (key: TowerUpgradeKey) => {
+      const row = el('div', 'ng-lab-row')
 
       const level = labLevel(lab, key)
       const multNow = labEffectMultForKey(lab, key)
       const multNext = labEffectMult(level + 1)
 
-      const hh = el('div', 'ng-lab-card-head')
-      hh.textContent = `${labelForKey[key]} • Lv ${level}`
+      const head = el('div', 'ng-lab-row-head')
+      const name = el('div', 'ng-lab-row-name')
+      name.textContent = labelForKey[key]
+      const lvl = el('div', 'muted mono ng-lab-row-level')
+      lvl.textContent = `Lv ${level}`
+      head.append(name, lvl)
 
-      const coef = el('div', 'muted')
-      coef.style.fontSize = '11px'
+      const coef = el('div', 'muted ng-lab-row-coef')
       coef.innerHTML = coefHtml(key, multNow, multNext)
 
-      const actions = el('div', 'ng-lab-actions')
+      const actions = el('div', 'ng-lab-row-actions')
 
       const isActive = active && active.key === key
       const busyOther = !!active && active.key !== key
 
       if (isActive) {
-        const line = el('div', 'muted')
-        line.style.fontSize = '11px'
+        const line = el('div', 'muted ng-lab-row-meta')
         const remainingSpan = el('span', 'mono')
         const renderRemaining = () => {
           const rSec = Math.max(0, Math.floor(((active?.endsAtUTC ?? 0) - Date.now()) / 1000))
           remainingSpan.textContent = formatTimeHhMmSs(rSec)
         }
         line.append(
-          document.createTextNode('Research in progress • Remaining: '),
+          document.createTextNode('Research in progress'),
+          sepEl(),
+          document.createTextNode('Remaining:'),
           remainingSpan,
         )
 
@@ -1039,9 +969,15 @@ export function createUIStateMachine(args: UIArgs) {
         const costPoints = researchCostPointsForNext(lab, key)
         const durSec = researchDurationSecForNext(lab, key)
 
-        const line = el('div', 'muted')
-        line.style.fontSize = '11px'
-        line.innerHTML = `Next: <span class="mono">${formatTimeHhMmSs(durSec)}</span> • Cost: <span class="mono">${formatPaladyumInt(costPoints)}</span> Palladium`
+        const line = el('div', 'muted ng-lab-row-meta')
+        line.append(
+          document.createTextNode('Next:'),
+          monoSpan(formatTimeHhMmSs(durSec)),
+          sepEl(),
+          document.createTextNode('Cost:'),
+          monoSpan(formatPaladyumInt(costPoints)),
+          document.createTextNode('Palladium'),
+        )
 
         const startBtn = btn('Start Research', 'btn btn-primary')
         startBtn.disabled = busyOther
@@ -1051,7 +987,7 @@ export function createUIStateMachine(args: UIArgs) {
             pushToast(r.reason ?? 'Cannot start research.', 'warn')
             return
           }
-          pushToast(`${labelForKey[key]} Lab: research started`, 'good')
+          pushToast(`${labelForKey[key]} research started.`, 'good')
           overlay.remove()
           void showLabsModal()
         }
@@ -1059,35 +995,25 @@ export function createUIStateMachine(args: UIArgs) {
         actions.append(line, startBtn)
 
         if (busyOther) {
-          const busy = el('div', 'muted')
-          busy.style.fontSize = '11px'
-          busy.style.marginTop = '6px'
-          busy.textContent = `Busy: ${active.key} research in progress.`
+          const busy = el('div', 'muted ng-lab-row-note')
+          busy.textContent = `Busy: ${labelForKey[active.key]} research in progress.`
           actions.appendChild(busy)
         }
       }
 
-      card.append(hh, coef, actions)
-      return card
+      row.append(head, coef, actions)
+      return row
     }
 
     for (const gDef of groups) {
-      const head = el('div')
-      head.style.marginTop = '10px'
-      head.style.marginBottom = '6px'
-      head.style.fontWeight = '900'
-      head.style.letterSpacing = '0.02em'
+      const section = el('div', 'ng-lab-section')
+      const head = el('div', 'ng-lab-section-title')
       head.textContent = gDef.title
-      b.appendChild(head)
+      section.appendChild(head)
 
-      const sectionGrid = el('div', 'ng-lab-grid')
-      for (const key of gDef.keys) sectionGrid.appendChild(makeCard(key))
-      b.appendChild(sectionGrid)
+      for (const key of gDef.keys) section.appendChild(makeRow(key))
+      b.appendChild(section)
     }
-
-    // (Cards are now rendered in grouped sections for readability.)
-    labPanel.append(labHead)
-    b.appendChild(labPanel)
 
     modal.append(h, b)
     overlay.addEventListener('pointerdown', (e) => {
@@ -1140,14 +1066,14 @@ export function createUIStateMachine(args: UIArgs) {
     const respecBtn = btn(`Respec (${formatPaladyumInt(respecCostNow)})`, 'btn')
     respecBtn.onclick = () => {
       const nextCost = skillsRespecCostPoints(Math.max(0, Math.floor(state.skills?.respecCount ?? 0)))
-      const ok = window.confirm(`Reset all skills for Palladium?\nCost: ${formatPaladyumInt(nextCost)} (increases each time).`)
+      const ok = window.confirm(`Reset all skills?\nCost: ${formatPaladyumInt(nextCost)} Palladium. The cost rises each use.`)
       if (!ok) return
       const r = g.respecSkills()
       if (!r.ok) {
         pushToast(`Not enough Palladium. Respec cost: ${formatPaladyumInt(r.cost)}`, 'warn')
         return
       }
-      pushToast(`Skills reset (cost: ${formatPaladyumInt(r.cost)})`, 'good')
+      pushToast(`Skills reset. Cost: ${formatPaladyumInt(r.cost)}.`, 'good')
       skillsSelectedId = null
       overlay.remove()
       void showSkillsModal()
@@ -1163,7 +1089,7 @@ export function createUIStateMachine(args: UIArgs) {
     for (const s of SKILLS) skillsById.set(s.id, s)
     const info = el('div', 'muted')
     info.style.marginTop = '8px'
-    info.textContent = `Branch progress: ${spentInBranch} skills • Tier unlocks at 2 / 4 / 6 skills in the same branch • Tier 1 cap: ${tier1Unlocked}/${TIER1_MAX_UNLOCKS_PER_BRANCH}.`
+    info.textContent = `Branch skills: ${spentInBranch}. Tier 2, 3, 4 need 2, 4, 6 branch skills. Tier 1 cap: ${tier1Unlocked}/${TIER1_MAX_UNLOCKS_PER_BRANCH}.`
     b.appendChild(info)
 
     // ---------------------------------------------------------------------
@@ -1266,12 +1192,15 @@ export function createUIStateMachine(args: UIArgs) {
       }
     })
     // ---- Layout (computed from the data) ----------------------------------
-    const NODE_R = 27 // ~54px diameter
+    const NODE_SIZE = 44 // flat square node
+    const NODE_HALF = NODE_SIZE / 2
+    const PIP_SIZE = 6
+    const PIP_GAP = 2
     const ROW_H = 98
     const LABEL_W = 104
     const PAD_X = 20
     const PAD_TOP = 16
-    const PAD_BOTTOM = 14
+    const PAD_BOTTOM = 16
     const X_STEP = 72
     const MIN_W = 520
 
@@ -1315,9 +1244,10 @@ export function createUIStateMachine(args: UIArgs) {
       }
 
       const count = row.length
-      const cy = PAD_TOP + (tier - 1) * ROW_H + NODE_R + 12
+      const cy = PAD_TOP + (tier - 1) * ROW_H + NODE_HALF + 14
       for (let i = 0; i < count; i++) {
-        const x = count === 1 ? areaLeft + usable / 2 : areaLeft + NODE_R + ((usable - 2 * NODE_R) * i) / (count - 1)
+        const x =
+          count === 1 ? areaLeft + usable / 2 : areaLeft + NODE_HALF + ((usable - 2 * NODE_HALF) * i) / (count - 1)
         row[i].x = Math.round(x)
         row[i].y = Math.round(cy)
       }
@@ -1331,28 +1261,34 @@ export function createUIStateMachine(args: UIArgs) {
     const esc = (s: string) =>
       s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
+    // Orthogonal elbows: vertical out of the parent, horizontal run, vertical into the child.
     const edgeParts: string[] = []
     for (const n of nodes) {
       for (const req of n.reqs) {
         const parent = nodeById.get(req.id)
         if (!parent) continue
 
-        const dx = n.x - parent.x
-        const dy = n.y - parent.y
-        const dist = Math.hypot(dx, dy) || 1
-        const ux = dx / dist
-        const uy = dy / dist
+        const cls = `ng-tree-edge ${req.met ? 'ng-tree-edge-met' : 'ng-tree-edge-unmet'}`
 
-        // Trim the line to the circle borders so it never pokes into the nodes.
-        const x1 = parent.x + ux * NODE_R
-        const y1 = parent.y + uy * NODE_R
-        const x2 = n.x - ux * NODE_R
-        const y2 = n.y - uy * NODE_R
+        let d: string
+        if (Math.abs(n.y - parent.y) < 1) {
+          // Same-row parent: plain horizontal segment between the two boxes.
+          const dir = n.x >= parent.x ? 1 : -1
+          const x1 = parent.x + dir * NODE_HALF
+          const x2 = n.x - dir * NODE_HALF
+          d = `M${x1.toFixed(1)} ${parent.y.toFixed(1)}H${x2.toFixed(1)}`
+        } else {
+          const y1 = parent.y + NODE_HALF
+          const y2 = n.y - NODE_HALF
+          const midY = (y1 + y2) / 2
+          d =
+            `M${parent.x.toFixed(1)} ${y1.toFixed(1)}` +
+            `V${midY.toFixed(1)}` +
+            `H${n.x.toFixed(1)}` +
+            `V${y2.toFixed(1)}`
+        }
 
-        edgeParts.push(
-          `<line class="ng-tree-edge ${req.met ? 'ng-tree-edge-met' : 'ng-tree-edge-unmet'}" ` +
-            `x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" />`,
-        )
+        edgeParts.push(`<path class="${cls}" d="${d}" />`)
       }
     }
 
@@ -1369,16 +1305,23 @@ export function createUIStateMachine(args: UIArgs) {
 
     const nodeParts: string[] = []
     for (const n of nodes) {
-      const pips = Array.from({ length: n.def.maxRank }, (_, i) => (i < n.rank ? '●' : '○')).join('')
+      const pipsW = n.def.maxRank * PIP_SIZE + (n.def.maxRank - 1) * PIP_GAP
+      const pipX0 = -pipsW / 2
+      let pips = ''
+      for (let i = 0; i < n.def.maxRank; i++) {
+        const px = pipX0 + i * (PIP_SIZE + PIP_GAP)
+        pips +=
+          `<rect class="ng-tree-pip${i < n.rank ? ' is-on' : ''}" ` +
+          `x="${px.toFixed(1)}" y="${NODE_HALF + 8}" width="${PIP_SIZE}" height="${PIP_SIZE}" />`
+      }
+
       nodeParts.push(
         `<g class="ng-tree-node ng-tree-state-${n.state}" data-skill-id="${esc(n.id)}" transform="translate(${n.x}, ${n.y})">` +
-          `<circle class="ng-tree-hit" r="${NODE_R + 6}" />` +
-          `<circle class="ng-tree-select" r="${NODE_R + 7}" />` +
-          `<circle class="ng-tree-halo" r="${NODE_R + 5}" />` +
-          `<circle class="ng-tree-ring" r="${NODE_R}" />` +
-          `<circle class="ng-tree-disc" r="${NODE_R - 4}" />` +
-          `<g class="ng-tree-icon" transform="translate(-9, -13)">${n.def.icon}</g>` +
-          `<text class="ng-tree-pips" y="${NODE_R + 14}" text-anchor="middle">${pips}</text>` +
+          `<rect class="ng-tree-hit" x="${-(NODE_HALF + 8)}" y="${-(NODE_HALF + 8)}" width="${NODE_SIZE + 16}" height="${NODE_SIZE + 16}" />` +
+          `<rect class="ng-tree-select" x="${-(NODE_HALF + 3)}" y="${-(NODE_HALF + 3)}" width="${NODE_SIZE + 6}" height="${NODE_SIZE + 6}" />` +
+          `<rect class="ng-tree-box" x="${-NODE_HALF}" y="${-NODE_HALF}" width="${NODE_SIZE}" height="${NODE_SIZE}" />` +
+          `<g class="ng-tree-icon" transform="translate(-9, -9)">${n.def.icon}</g>` +
+          `<g class="ng-tree-pips">${pips}</g>` +
           `</g>`,
       )
     }
@@ -1414,7 +1357,7 @@ export function createUIStateMachine(args: UIArgs) {
         pushToast(r.reason ?? 'Cannot buy skill.', 'warn')
         return
       }
-      pushToast(`Skill Unlocked: ${n.def.name}`, 'good')
+      pushToast(`Skill unlocked: ${n.def.name}`, 'good')
       overlay.remove()
       void showSkillsModal()
     }
@@ -1452,7 +1395,9 @@ export function createUIStateMachine(args: UIArgs) {
         const reqBox = el('div', 'ng-tree-panel-reqs')
         for (const r of n.reqs) {
           const line = el('div', `ng-tree-panel-req ${r.met ? 'is-met' : 'is-unmet'}`)
-          line.textContent = `${r.met ? '✓' : '✗'} ${r.name}${r.need > 1 ? ` (Rank ${r.need})` : ''}`
+          const mark = el('span', 'ng-tree-panel-mark')
+          mark.innerHTML = icon(r.met ? 'check' : 'cross')
+          line.append(mark, document.createTextNode(`${r.name}${r.need > 1 ? ` (Rank ${r.need})` : ''}`))
           reqBox.appendChild(line)
         }
         panelWrap.appendChild(reqBox)
@@ -1490,7 +1435,7 @@ export function createUIStateMachine(args: UIArgs) {
         .map(
           (r) =>
             `<div class="ng-tree-tip-req ${r.met ? 'is-met' : 'is-unmet'}">` +
-            `<span class="ng-tree-tip-mark">${r.met ? '✓' : '✗'}</span> ` +
+            `<span class="ng-tree-tip-mark">${icon(r.met ? 'check' : 'cross')}</span> ` +
             `Requires: ${esc(r.name)}${r.need > 1 ? ` (Rank ${r.need})` : ''}</div>`,
         )
         .join('')
@@ -1600,14 +1545,12 @@ export function createUIStateMachine(args: UIArgs) {
     const state = g.getSnapshot()
     lastState = state
 
-    const modal = el('div', 'panel ng-skillcards-modal')
-    modal.style.width = 'min(920px, calc(100vw - 20px))'
-    modal.style.pointerEvents = 'auto'
+    const modal = el('div', 'panel ng-cards-modal')
 
     const overlay = mountModal(modal)
 
     const h = el('div', 'panel-header')
-    const title = el('div')
+    const title = el('div', 'ng-cards-title')
     title.textContent = 'Skill Cards'
     const close = btn('Close', 'btn')
     close.onclick = () => {
@@ -1616,16 +1559,11 @@ export function createUIStateMachine(args: UIArgs) {
     }
     h.append(title, close)
 
-    const b = el('div', 'panel-body')
-    b.style.display = 'grid'
-    b.style.gridTemplateColumns = '1fr'
-    b.style.gap = '10px'
+    const b = el('div', 'panel-body ng-cards-body')
 
-    const topRow = el('div', 'ng-skills-top')
+    const topRow = el('div', 'ng-skills-top ng-cards-top')
     const bal = renderResourcesBar(state as any)
-    const hint = el('div', 'muted')
-    hint.style.fontSize = '12px'
-    hint.style.maxWidth = '520px'
+    const hint = el('div', 'muted ng-cards-hint')
     hint.textContent = 'Equip up to 3 cards. No cost to equip/unequip.'
     topRow.append(bal, hint)
     b.appendChild(topRow)
@@ -1647,33 +1585,34 @@ export function createUIStateMachine(args: UIArgs) {
       return null
     }
 
-    const slotsRow = el('div')
-    slotsRow.style.display = 'grid'
-    slotsRow.style.gridTemplateColumns = 'repeat(3, 1fr)'
-    slotsRow.style.gap = '10px'
+    const slotsRow = el('div', 'ng-cards-slots')
 
     for (const s of [1, 2, 3] as const) {
-      const box = el('div', 'panel')
-      const hh = el('div', 'panel-header')
+      const box = el('div', 'ng-cards-slot')
+      const hh = el('div', 'ng-cards-slot-head')
       hh.textContent = `Slot ${s}`
-      const bb = el('div', 'panel-body')
+      const bb = el('div', 'ng-cards-slot-body')
 
       const id = equipped[s]
       if (!id) {
-        const t = el('div', 'muted mono')
+        const t = el('div', 'muted mono ng-cards-slot-empty')
         t.textContent = 'Empty'
         bb.appendChild(t)
       } else {
         const def = SKILL_CARDS.find((c) => c.id === id)
-        const nm = def ? `${def.icon} ${def.name}` : id
-        const title = el('div', 'mono')
-        title.style.fontWeight = '900'
-        title.textContent = nm
-        const desc = el('div', 'muted')
-        desc.style.fontSize = '12px'
+        const title = el('div', 'ng-card-title')
+        if (def) {
+          const ic = el('span', 'ng-card-icon')
+          ic.innerHTML = def.icon
+          const nm = el('span', 'ng-card-name')
+          nm.textContent = def.name
+          title.append(ic, nm)
+        } else {
+          title.textContent = id
+        }
+        const desc = el('div', 'muted ng-cards-slot-desc')
         desc.textContent = def?.description ?? ''
-        const rm = btn('Remove', 'btn btn-danger')
-        rm.style.marginTop = '8px'
+        const rm = btn('Remove', 'btn btn-danger ng-cards-remove')
         rm.onclick = () => {
           const ok = g.equipSkillCard(s, null)
           if (!ok) return
@@ -1687,58 +1626,51 @@ export function createUIStateMachine(args: UIArgs) {
       slotsRow.appendChild(box)
     }
 
-    const listTitle = el('div', 'muted')
-    listTitle.style.fontWeight = '900'
+    const listTitle = el('div', 'ng-cards-section-title')
     listTitle.textContent = 'Cards'
 
-    const list = el('div')
-    list.style.display = 'grid'
-    list.style.gridTemplateColumns = 'repeat(auto-fit, minmax(220px, 1fr))'
-    list.style.gap = '10px'
+    const list = el('div', 'ng-cards-list')
 
     for (const c of SKILL_CARDS) {
-      const card = el('div', 'panel')
-      const ch = el('div', 'panel-header')
-      const left = el('div')
-      left.textContent = `${c.icon} ${c.name}`
-      const right = el('div', 'muted mono')
-      right.textContent = c.tone.toUpperCase()
-      ch.append(left, right)
+      const card = el('div', 'ng-cards-row')
 
-      const cb = el('div', 'panel-body')
-      const desc = el('div', 'muted')
-      desc.style.fontSize = '12px'
+      const info = el('div', 'ng-cards-row-info')
+      const head = el('div', 'ng-card-title')
+      const ic = el('span', 'ng-card-icon')
+      ic.innerHTML = c.icon
+      const nm = el('span', 'ng-card-name')
+      nm.textContent = c.name
+      head.append(ic, nm)
+      const desc = el('div', 'muted ng-cards-row-desc')
       desc.textContent = c.description
+      info.append(head, desc)
 
-      const actions = el('div', 'stack')
-      actions.style.marginTop = '8px'
-
+      const action = el('div', 'ng-cards-row-action')
       const slot = equippedSlotOf(c.id)
       if (slot) {
-        const b = btn('Equipped', 'btn')
-        b.disabled = true
-        actions.appendChild(b)
+        const eqBtn = btn('Equipped', 'btn')
+        eqBtn.disabled = true
+        action.appendChild(eqBtn)
       } else {
-        const b = btn('Equip', 'btn btn-primary')
-        b.onclick = () => {
+        const eqBtn = btn('Equip', 'btn btn-primary')
+        eqBtn.onclick = () => {
           const s = firstEmptySlot()
           if (!s) {
-            flashFail(b)
+            flashFail(eqBtn)
             return
           }
           const ok = g.equipSkillCard(s, c.id)
           if (!ok) {
-            flashFail(b)
+            flashFail(eqBtn)
             return
           }
           overlay.remove()
           void showSkillCardsModal()
         }
-        actions.appendChild(b)
+        action.appendChild(eqBtn)
       }
 
-      cb.append(desc, actions)
-      card.append(ch, cb)
+      card.append(info, action)
       list.appendChild(card)
     }
 
@@ -1766,19 +1698,18 @@ export function createUIStateMachine(args: UIArgs) {
     const nextXP = xpToNext(lvl)
 
     bar.append(
-      kv('Wave', String(state.wave), true),
-      kv('Time', formatTimeMMSS(timeLeft), true),
-      kv('Gold', formatNumber(state.gold, state.settings.numberFormat), true),
-      kv('Palladium', formatPaladyumInt(state.stats.paladyumDroppedThisRun ?? 0), true),
-      kv('Level', String(lvl), true),
-      kv('XP', `${xp}/${nextXP}`, true),
-      kv('SP', String(sp), true),
-      kv('DPS', formatNumber(sim.wave.dpsSnap, state.settings.numberFormat), true),
-      kv('HP', `${formatNumber(state.baseHP, 'suffix')}`, true),
+      kv('Wave', String(state.wave), true, undefined, 'wave'),
+      kv('Time', formatTimeMMSS(timeLeft), true, undefined, 'time'),
+      kv('Gold', formatNumber(state.gold, state.settings.numberFormat), true, undefined, 'gold'),
+      kv('Palladium', formatPaladyumInt(state.stats.paladyumDroppedThisRun ?? 0), true, undefined, 'palladium'),
+      kv('Level', String(lvl), true, undefined, 'level'),
+      kv('XP', `${xp}/${nextXP}`, true, undefined, 'xp'),
+      kv('SP', String(sp), true, undefined, 'skillpoint'),
+      kv('DPS', formatNumber(sim.wave.dpsSnap, state.settings.numberFormat), true, undefined, 'dps'),
+      kv('HP', `${formatNumber(state.baseHP, 'suffix')}`, true, undefined, 'hp'),
     )
 
-    const body = el('div')
-    body.style.padding = '2px 10px 6px'
+    const body = el('div', 'ng-hud-body')
 
     // Kill ratio bar
     const kr = sim.spawnedSoFar <= 0 ? 0 : clamp(sim.killed / Math.max(1, sim.spawnedSoFar), 0, 1)
@@ -1788,17 +1719,31 @@ export function createUIStateMachine(args: UIArgs) {
     const line = el('div', 'hud-kpi')
 
     const left = el('div', 'hud-kpi-block')
-    left.innerHTML = `<div class="muted hud-kpi-label">Kill Ratio</div><div class="mono hud-kpi-value">${kr.toFixed(2)} <span class="muted" style="font-size:11px">/ ${th.toFixed(2)}</span></div>`
+    const leftLabel = el('div', 'muted hud-kpi-label')
+    leftLabel.textContent = 'Kill Ratio'
+    const leftValue = el('div', 'mono hud-kpi-value')
+    const krNow = el('span', 'ng-hud-kr-now')
+    krNow.textContent = kr.toFixed(2)
+    const krTh = el('span', 'muted ng-hud-kr-th')
+    krTh.textContent = `/ ${th.toFixed(2)}`
+    leftValue.append(krNow, krTh)
+    left.append(leftLabel, leftValue)
 
     const right = el('div', 'hud-kpi-block hud-kpi-right')
-    right.innerHTML = `<div class="muted hud-kpi-label">Penalty</div><div class="mono hud-kpi-value" style="color:${penaltyFactor < 1 ? 'var(--danger)' : 'var(--c-success)'}">\u00d7${penaltyFactor.toFixed(2)}</div>`
+    const rightLabel = el('div', 'muted hud-kpi-label')
+    rightLabel.textContent = 'Penalty'
+    const rightValue = el('div', 'mono hud-kpi-value ' + (penaltyFactor < 1 ? 'ng-hud-penalty-bad' : 'ng-hud-penalty-ok'))
+    rightValue.textContent = `x${penaltyFactor.toFixed(2)}`
+    right.append(rightLabel, rightValue)
 
     line.append(left, right)
 
     const barOuter = el('div', 'bar' + (penaltyFactor < 1 ? ' warn' : ''))
     const fill = el('div', 'fill')
     fill.style.width = `${Math.floor(kr * 100)}%`
-    barOuter.appendChild(fill)
+    const tick = el('div', 'bar-tick')
+    tick.style.left = `${(th * 100).toFixed(2)}%`
+    barOuter.append(fill, tick)
 
     body.append(line, barOuter)
 
@@ -1806,15 +1751,13 @@ export function createUIStateMachine(args: UIArgs) {
     top.appendChild(topPanel)
 
     // Bottom bar
-    const bottomPanel = el('div')
-    bottomPanel.style.marginTop = 'auto'
+    const bottomPanel = el('div', 'ng-hud-bottom')
     const bb = el('div', 'bottom-bar')
 
     const leftStack = el('div', 'stack')
-    const speed1 = btn('1\u00d7', 'btn')
-    const speed2 = btn('2\u00d7', 'btn')
-    const speed3 = btn('3\u00d7', 'btn')
-    ;[speed1, speed2, speed3].forEach((b) => { b.style.minWidth = '36px'; b.style.textAlign = 'center' })
+    const speed1 = btn('1x', 'btn ng-hud-speed')
+    const speed2 = btn('2x', 'btn ng-hud-speed')
+    const speed3 = btn('3x', 'btn ng-hud-speed')
 
     const markSpeed = (button: HTMLButtonElement, active: boolean) => {
       button.classList.toggle('is-selected', active)
@@ -1851,7 +1794,7 @@ export function createUIStateMachine(args: UIArgs) {
       })()
     }
 
-  rightStack.append(menu)
+    rightStack.append(menu)
 
     bb.append(leftStack, rightStack)
     bottomPanel.appendChild(bb)
@@ -1874,42 +1817,35 @@ export function createUIStateMachine(args: UIArgs) {
 
       if (upgradesTab === 'attack') {
         ub.appendChild(renderUpgradeRow('Damage', 'damage', state.towerUpgrades.damageLevel))
-        ub.appendChild(renderUpgradeRow('Attack Speed', 'fireRate', state.towerUpgrades.fireRateLevel))
+        ub.appendChild(renderUpgradeRow('Attack speed', 'fireRate', state.towerUpgrades.fireRateLevel))
         ub.appendChild(renderUpgradeRow('Crit', 'crit', state.towerUpgrades.critLevel))
         ub.appendChild(renderUpgradeRow('Multi-shot', 'multiShot', state.towerUpgrades.multiShotLevel))
-        ub.appendChild(renderUpgradeRow('Armor Piercing', 'armorPierce', state.towerUpgrades.armorPierceLevel))
+        ub.appendChild(renderUpgradeRow('Armor piercing', 'armorPierce', state.towerUpgrades.armorPierceLevel))
       } else if (upgradesTab === 'defense') {
         ub.appendChild(renderUpgradeRow('Base HP', 'baseHP', state.towerUpgrades.baseHPLevel))
-        ub.appendChild(renderUpgradeRow('Slow Field', 'slow', state.towerUpgrades.slowLevel))
-        ub.appendChild(renderUpgradeRow('Fortify (Escape DR)', 'fortify', state.towerUpgrades.fortifyLevel))
-        ub.appendChild(renderUpgradeRow('Repair (Regen)', 'repair', state.towerUpgrades.repairLevel))
+        ub.appendChild(renderUpgradeRow('Slow field', 'slow', state.towerUpgrades.slowLevel))
+        ub.appendChild(renderUpgradeRow('Fortify (escape reduction)', 'fortify', state.towerUpgrades.fortifyLevel))
+        ub.appendChild(renderUpgradeRow('Repair (regen)', 'repair', state.towerUpgrades.repairLevel))
       } else {
         ub.appendChild(renderUpgradeRow('Range', 'range', state.towerUpgrades.rangeLevel))
-        ub.appendChild(renderUpgradeRow('Gold Finder', 'gold', state.towerUpgrades.goldLevel))
+        ub.appendChild(renderUpgradeRow('Gold finder', 'gold', state.towerUpgrades.goldLevel))
       }
 
-      const liveTitle = el('div', 'muted')
-      liveTitle.textContent = 'LIVE'
-      liveTitle.style.fontWeight = '700'
-      liveTitle.style.fontSize = '10px'
-      liveTitle.style.letterSpacing = '0.06em'
-      liveTitle.style.marginTop = '6px'
+      const liveTitle = el('div', 'muted ng-hud-live-title')
+      liveTitle.textContent = 'Live'
 
-      const live = el('div', 'muted')
-      live.style.fontSize = '11px'
+      const live = el('div', 'muted ng-hud-live')
       live.innerHTML = `
         <div>Spawn: <span class="mono">${sim.spawnedSoFar}/${sim.wave.spawnCount}</span></div>
-        <div>Killed: <span class="mono">${sim.killed}</span> · Escaped: <span class="mono">${sim.escaped}</span></div>
+        <div>Killed: <span class="mono">${sim.killed}</span>, Escaped: <span class="mono">${sim.escaped}</span></div>
       `
 
       const t = computeTowerUIStats(state)
-      const statsBox = el('div', 'muted')
-      statsBox.style.fontSize = '12px'
-      statsBox.style.marginTop = '6px'
+      const statsBox = el('div', 'muted ng-hud-stats')
 
       const critText =
         !Number.isFinite(t.crit.everyN) || t.crit.everyN === Number.POSITIVE_INFINITY
-          ? '—'
+          ? 'None'
           : `1/${Math.floor(t.crit.everyN)} ×${t.crit.mult.toFixed(2)}`
       statsBox.innerHTML = `
         <div>DPS: <span class="mono">${formatNumber(t.dps, state.settings.numberFormat)}</span></div>
@@ -1934,10 +1870,9 @@ export function createUIStateMachine(args: UIArgs) {
 
   function buildTowerPanel(args: { backLabel: string; onBack: () => void }) {
     const panel = el('div', 'panel')
-    panel.style.pointerEvents = 'auto'
 
     const header = el('div', 'panel-header')
-    header.appendChild(el('div')).textContent = 'Tower Stats'
+    header.appendChild(el('div')).textContent = 'Tower stats'
 
     const back = btn(args.backLabel, 'btn')
     back.onclick = args.onBack
@@ -1955,7 +1890,7 @@ export function createUIStateMachine(args: UIArgs) {
 
     const critText =
       !Number.isFinite(t.crit.everyN) || t.crit.everyN === Number.POSITIVE_INFINITY
-        ? '—'
+        ? 'None'
         : `1/${Math.floor(t.crit.everyN)} ×${t.crit.mult.toFixed(2)}`
     const critAvgText = `x${t.critAvg.toFixed(3)}`
     body.append(
@@ -1965,23 +1900,24 @@ export function createUIStateMachine(args: UIArgs) {
       kv('Range', String(Math.floor(t.rangeFinal)), true),
       kv('Targets', String(t.targetsFinal), true),
       kv('Crit', `${critText} (avg ${critAvgText})`, true),
-      kv('Armor Pierce', formatPct(t.armorPierceFinal), true),
+      kv('Armor piercing', formatPct(t.armorPierceFinal), true),
       kv('Max HP', formatNumber(t.maxHP, lastState.settings.numberFormat), true),
       kv('Regen', `${formatPct(t.repairPct)}/s`, true),
-      kv('Slow (enemy speed mult)', t.slowFinalMult.toFixed(3), true),
-      kv('Escape Damage Mult', t.escapeDamageMult.toFixed(3), true),
-      kv('Gold Mult', `x${t.goldMultFinal.toFixed(3)}`, true),
+      kv('Slow multiplier', t.slowFinalMult.toFixed(3), true),
+      kv('Escape damage multiplier', t.escapeDamageMult.toFixed(3), true),
+      kv('Gold multiplier', `x${t.goldMultFinal.toFixed(3)}`, true),
     )
 
     body.appendChild(hr())
 
-    const breakdown = el('div', 'muted')
-    breakdown.style.fontSize = '12px'
-    breakdown.innerHTML = `<div style="font-weight:800">Breakdown</div>`
+    const breakdown = el('div', 'muted ng-hud-breakdown')
+    const breakdownTitle = el('div', 'ng-hud-breakdown-title')
+    breakdownTitle.textContent = 'Breakdown'
+    breakdown.appendChild(breakdownTitle)
 
     const row = (label: string, text: string) => {
-      const d = el('div', 'muted')
-      d.innerHTML = `• <span style="font-weight:800">${label}:</span> ${text}`
+      const d = el('div', 'muted ng-hud-breakdown-row')
+      d.innerHTML = `• <span class="ng-hud-breakdown-label">${label}:</span> ${text}`
       return d
     }
 
@@ -2040,9 +1976,7 @@ export function createUIStateMachine(args: UIArgs) {
   }
 
   function renderUpgradesTabs(onChanged: () => void): HTMLElement {
-    const row = el('div', 'stack')
-    row.style.marginBottom = '10px'
-    row.style.flexWrap = 'wrap'
+    const row = el('div', 'stack ng-hud-tabs')
 
     const mk = (label: string, value: typeof upgradesTab) => {
       const b = btn(label, 'btn')
@@ -2065,23 +1999,11 @@ export function createUIStateMachine(args: UIArgs) {
     key: TowerUpgradeKey,
     level: number,
   ): HTMLElement {
-    const box = el('div')
-    box.style.display = 'grid'
-    box.style.gridTemplateColumns = '1fr auto'
-    box.style.gap = '10px'
-    box.style.alignItems = 'center'
-    box.style.marginBottom = '10px'
+    const box = el('div', 'ng-hud-upg-row')
 
-    const left = el('div')
     const maxL = upgradeMaxLevel(key, config)
     const atMax = level >= maxL
     const nextCost = atMax ? 'MAX' : formatNumber(upgradeCost(key, level, config), lastState?.settings.numberFormat ?? 'suffix')
-    left.innerHTML = `<div style="font-weight:800">${label}</div><div class="muted mono">Lv ${level}${Number.isFinite(maxL) ? ` / ${maxL}` : ''} • Next:</div><div class="mono" style="font-weight:800">${nextCost}</div>`
-
-    const controls = el('div', 'stack')
-    const b1 = btn('+1', 'btn')
-    const b10 = btn('+10', 'btn')
-    const bM = btn('+Max', 'btn')
 
     const gold = Math.max(0, Number(lastState?.gold ?? 0))
     const canAffordN = (n: number) => {
@@ -2095,6 +2017,17 @@ export function createUIStateMachine(args: UIArgs) {
       }
       return true
     }
+
+    const name = el('div', 'ng-hud-upg-name')
+    name.textContent = label
+
+    const lvl = el('div', 'mono ng-hud-upg-level')
+    lvl.textContent = `Lv ${level}${Number.isFinite(maxL) ? ` / ${maxL}` : ''}`
+
+    const controls = el('div', 'stack ng-hud-upg-controls')
+    const b1 = btn('+1', 'btn')
+    const b10 = btn('+10', 'btn')
+    const bM = btn('+Max', 'btn')
 
     if (atMax) {
       b1.disabled = true
@@ -2147,8 +2080,12 @@ export function createUIStateMachine(args: UIArgs) {
       render()
     }
 
+    const affordable = !atMax && canAffordN(1)
+    const cost = el('div', 'mono ng-hud-upg-cost' + (affordable ? ' is-affordable' : ''))
+    cost.textContent = nextCost
+
     controls.append(b1, b10, bM)
-    box.append(left, controls)
+    box.append(name, lvl, controls, cost)
     return box
   }
 
@@ -2160,30 +2097,32 @@ export function createUIStateMachine(args: UIArgs) {
       onBack: () => setScreen('menu'),
       rerender: () => render(),
     })
-    panel.style.maxWidth = '820px'
-    panel.style.margin = 'auto'
+    panel.classList.add('ng-screen-standalone', 'ng-screen-settings')
     center.appendChild(panel)
   }
 
   function buildSettingsPanel(args: { backLabel: string; onBack: () => void; rerender: () => void }) {
-    const panel = el('div', 'panel')
-    panel.style.pointerEvents = 'auto'
+    const panel = el('div', 'panel ng-screen-panel')
 
     // Settings must reflect the latest snapshot (not a potentially stale lastState).
     const getSnap = () => (game ? game.getSnapshot() : lastState)
 
     const header = el('div', 'panel-header')
-    header.appendChild(el('div')).textContent = 'Settings'
-
+    const title = el('div', 'ng-screen-modal-title')
+    title.textContent = 'Settings'
     const back = btn(args.backLabel, 'btn')
     back.onclick = args.onBack
-    header.appendChild(back)
+    header.append(title, back)
 
-    const body = el('div', 'panel-body')
+    const body = el('div', 'panel-body ng-screen-body')
 
-    const audio = el('div')
-    audio.innerHTML = `<div style="font-weight:800">Audio</div>`
+    const group = el('div', 'ng-screen-group')
 
+    const audioRow = el('div', 'ng-screen-row')
+    const audioLabel = el('div', 'ng-screen-row-label')
+    audioLabel.textContent = 'Audio'
+
+    const audioControl = el('div', 'ng-screen-row-control')
     const slider = document.createElement('input')
     slider.type = 'range'
     slider.min = '0'
@@ -2205,13 +2144,15 @@ export function createUIStateMachine(args: UIArgs) {
       if (!game || !lastState) return
     }
 
-    audio.appendChild(slider)
+    audioControl.appendChild(slider)
+    audioRow.append(audioLabel, audioControl)
 
-    const nf = el('div')
-    nf.style.marginTop = '12px'
-    nf.innerHTML = `<div style="font-weight:800">Number Format</div>`
+    const nfRow = el('div', 'ng-screen-row')
+    const nfLabel = el('div', 'ng-screen-row-label')
+    nfLabel.textContent = 'Number format'
 
-    const nfRow = el('div', 'stack')
+    const nfControl = el('div', 'ng-screen-row-control')
+    const nfRowBtns = el('div', 'stack')
     const suf = btn('Suffix', 'btn')
     const sci = btn('Scientific', 'btn')
 
@@ -2248,10 +2189,12 @@ export function createUIStateMachine(args: UIArgs) {
       markNF()
       args.rerender()
     }
-    nfRow.append(suf, sci)
-    nf.appendChild(nfRow)
+    nfRowBtns.append(suf, sci)
+    nfControl.appendChild(nfRowBtns)
+    nfRow.append(nfLabel, nfControl)
 
-    body.append(audio, nf)
+    group.append(audioRow, nfRow)
+    body.appendChild(group)
     panel.append(header, body)
     return panel
   }
@@ -2265,7 +2208,7 @@ export function createUIStateMachine(args: UIArgs) {
         showSettingsModal()
       },
     })
-    panel.style.width = 'min(820px, calc(100vw - 20px))'
+    panel.classList.add('ng-screen-modal-panel', 'ng-screen-settings-modal')
 
     const overlay = mountModal(panel)
     overlay.addEventListener('pointerdown', (e) => {
@@ -2280,55 +2223,73 @@ export function createUIStateMachine(args: UIArgs) {
       backLabel: 'Back',
       onBack: () => setScreen('menu'),
     })
-    panel.style.maxWidth = '920px'
-    panel.style.margin = 'auto'
+    panel.classList.add('ng-screen-standalone', 'ng-screen-stats')
     center.appendChild(panel)
   }
 
   function buildStatsPanel(args: { backLabel: string; onBack: () => void }) {
-    const panel = el('div', 'panel')
-    panel.style.pointerEvents = 'auto'
+    const panel = el('div', 'panel ng-screen-panel')
 
     const header = el('div', 'panel-header')
-    header.appendChild(el('div')).textContent = 'Codex / Stats'
-
+    const title = el('div', 'ng-screen-modal-title')
+    title.textContent = 'Stats'
     const back = btn(args.backLabel, 'btn')
     back.onclick = args.onBack
-    header.appendChild(back)
+    header.append(title, back)
 
-    const body = el('div', 'panel-body')
+    const body = el('div', 'panel-body ng-screen-body')
 
     if (!lastState) {
-      body.appendChild(el('div', 'muted')).textContent = 'No stats available.'
+      const empty = el('div', 'muted')
+      empty.textContent = 'No stats available.'
+      body.appendChild(empty)
       panel.append(header, body)
       return panel
     }
 
-    body.append(
-      kv('Total Kills', String(lastState.stats.totalKills), true),
-      kv('Total Escapes', String(lastState.stats.totalEscapes), true),
-      kv('Best Wave', String(lastState.stats.bestWave), true),
-      kv('Runs', String(lastState.stats.runsCount), true),
+    const table = el('div', 'ng-screen-table')
+    const tableRow = (k: string, v: string) => {
+      const r = el('div', 'ng-screen-tr')
+      const kk = el('div', 'ng-screen-th')
+      kk.textContent = k
+      const vv = el('div', 'mono ng-screen-td')
+      vv.textContent = v
+      r.append(kk, vv)
+      return r
+    }
+
+    table.append(
+      tableRow('Total kills', String(lastState.stats.totalKills)),
+      tableRow('Total escapes', String(lastState.stats.totalEscapes)),
+      tableRow('Best wave', String(lastState.stats.bestWave)),
+      tableRow('Runs', String(lastState.stats.runsCount)),
     )
+    body.appendChild(table)
 
-    body.appendChild(hr())
-
-    const enemy = el('div', 'muted')
-    enemy.innerHTML = `<div style="font-weight:800">Enemy Types</div>`
+    const enemy = el('div', 'ng-screen-block')
+    const enemyTitle = el('div', 'ng-screen-section-title')
+    enemyTitle.textContent = 'Enemy types'
+    enemy.appendChild(enemyTitle)
     for (const t of config.enemies.types) {
-      const row = el('div', 'muted')
-      row.innerHTML = `• <span class="mono">${t.id}</span> — ${t.nameTR} (hp×${t.hpMult}, armor×${t.armorMult})`
+      const row = el('div', 'muted ng-screen-line')
+      row.innerHTML = `<span class="mono">${t.id}</span> ${t.nameTR} (hp×${t.hpMult}, armor×${t.armorMult})`
       enemy.appendChild(row)
     }
 
-    const formula = el('div', 'muted')
-    formula.style.marginTop = '10px'
-    formula.innerHTML = `
-      <div style="font-weight:800">Deterministic Formulas</div>
-      <div class="mono">enemy_type(w,i) = (A·w + B·i + C) mod K</div>
-      <div class="mono">t_i = T · (i/N)^p</div>
-      <div class="mono">TotalEHP(w) = DPS_snap · T · ρ · G(w)</div>
-    `
+    const formula = el('div', 'ng-screen-block')
+    const formulaTitle = el('div', 'ng-screen-section-title')
+    formulaTitle.textContent = 'Formulas'
+    formula.appendChild(formulaTitle)
+    const formulas = [
+      'enemy_type(w,i) = (A·w + B·i + C) mod K',
+      't_i = T · (i/N)^p',
+      'TotalEHP(w) = DPS_snap · T · ρ · G(w)',
+    ]
+    for (const f of formulas) {
+      const line = el('div', 'mono ng-screen-line')
+      line.textContent = f
+      formula.appendChild(line)
+    }
 
     body.append(enemy, formula)
     panel.append(header, body)
@@ -2340,121 +2301,103 @@ export function createUIStateMachine(args: UIArgs) {
       backLabel: 'Close',
       onBack: () => overlay.remove(),
     })
-    panel.style.width = 'min(920px, calc(100vw - 20px))'
+    panel.classList.add('ng-screen-modal-panel', 'ng-screen-stats-modal')
 
     const overlay = mountModal(panel)
     overlay.addEventListener('pointerdown', (e) => {
       if (e.target === overlay) overlay.remove()
     })
   }
+  // __APPEND__
 
   function buildHowToPlayPanel(args: { backLabel: string; onBack: () => void }) {
-    const panel = el('div', 'panel')
-    panel.style.pointerEvents = 'auto'
+    const panel = el('div', 'panel ng-screen-panel')
 
     const header = el('div', 'panel-header')
-    header.appendChild(el('div')).textContent = 'How to Play'
-
+    const title = el('div', 'ng-screen-modal-title')
+    title.textContent = 'How to Play'
     const back = btn(args.backLabel, 'btn')
     back.onclick = args.onBack
-    header.appendChild(back)
+    header.append(title, back)
 
-    const body = el('div', 'panel-body')
-    body.style.lineHeight = '1.45'
+    const body = el('div', 'panel-body ng-screen-body ng-screen-h-body')
 
     body.innerHTML = `
-      <div class="muted">
-        <div style="font-weight:900; margin-bottom:6px">Genre / Summary</div>
-        <div>NEON GRID is a <b>wave-based idle / auto-shooter tower defense</b> game.</div>
-        <div>Key twist: <b>No RNG</b> — enemies, damage, rewards, and penalties are computed with <b>deterministic</b> formulas.</div>
+      <div class="ng-screen-h-section">
+        <div class="ng-screen-h-title">Summary</div>
+        <div class="ng-screen-h-line">NEON GRID is a wave-based idle tower defense game.</div>
+        <div class="ng-screen-h-line">The game uses no RNG. Same inputs give same results.</div>
+        <div class="ng-screen-h-line">Enemies, damage, rewards and penalties use fixed formulas.</div>
       </div>
 
-      <div style="height:10px"></div>
-
-      <div class="muted">
-        <div style="font-weight:900; margin-bottom:6px">Goal</div>
-        <div>Kill as many enemies as possible each wave and keep your <b>Base</b> alive.</div>
-        <div>If enemies reach the center and escape, your <b>Base HP</b> drops. When Base HP reaches zero, the run ends.</div>
+      <div class="ng-screen-h-section">
+        <div class="ng-screen-h-title">Goal</div>
+        <div class="ng-screen-h-line">Kill enemies each wave. Keep your base alive.</div>
+        <div class="ng-screen-h-line">Escapes lower base HP. Zero base HP ends the run.</div>
       </div>
 
-      <div style="height:10px"></div>
-
-      <div class="muted">
-        <div style="font-weight:900; margin-bottom:6px">Wave Rules</div>
-        <div>• Each wave duration is fixed: <span class="mono">${config.sim.waveDurationSec.toFixed(1)}s</span></div>
-        <div>• The tower fires automatically; targeting and shots are controlled by the simulation.</div>
-        <div>• When a wave ends, the game pauses; press <b>Continue</b> to start the next wave.</div>
+      <div class="ng-screen-h-section">
+        <div class="ng-screen-h-title">Wave rules</div>
+        <div class="ng-screen-h-line">Each wave lasts <span class="mono">${config.sim.waveDurationSec.toFixed(1)}s</span>.</div>
+        <div class="ng-screen-h-line">The tower fires on its own.</div>
+        <div class="ng-screen-h-line">The game pauses at wave end. Press <b>Continue</b> for the next wave.</div>
       </div>
 
-      <div style="height:10px"></div>
-
-      <div class="muted">
-        <div style="font-weight:900; margin-bottom:6px">Kill Ratio (KR) / Penalty System</div>
-        <div>The main performance metric is <b>Kill Ratio</b>. If you fall below the target, you get penalized.</div>
-        <div>• Rewards: reduced by the penalty multiplier (gold / meta income is affected).</div>
-        <div>• Escapes: can deal extra damage to your Base.</div>
-        <div class="mono" style="margin-top:6px">Note: This system does not change time; it changes reward/damage multipliers.</div>
+      <div class="ng-screen-h-section">
+        <div class="ng-screen-h-title">Kill ratio and penalty</div>
+        <div class="ng-screen-h-line">Kill ratio is kills divided by spawned enemies.</div>
+        <div class="ng-screen-h-line">Below the target, rewards go down.</div>
+        <div class="ng-screen-h-line">Escapes can add extra damage to your base.</div>
+        <div class="ng-screen-h-line mono ng-screen-h-note">The penalty never changes wave time. It changes rewards and damage.</div>
       </div>
 
-      <div style="height:10px"></div>
-
-      <div class="muted">
-        <div style="font-weight:900; margin-bottom:6px">Economy: Gold & Palladium</div>
-        <div>• <b>Gold</b>: used for in-run upgrades (damage, fire rate, range, etc.).</div>
-        <div>• <b>Palladium</b>: permanent meta currency (Meta Upgrades, Skills, Lab).</div>
-        <div>• Palladium is granted deterministically at wave end (affected by your performance).</div>
+      <div class="ng-screen-h-section">
+        <div class="ng-screen-h-title">Gold and Palladium</div>
+        <div class="ng-screen-h-line">Gold buys in-run upgrades.</div>
+        <div class="ng-screen-h-line">Palladium is permanent currency. It pays for meta upgrades, skills and lab research.</div>
+        <div class="ng-screen-h-line">Palladium is paid at wave end. Performance sets the amount.</div>
       </div>
 
-      <div style="height:10px"></div>
-
-      <div class="muted">
-        <div style="font-weight:900; margin-bottom:6px">Upgrades</div>
-        <div>In the Tower screen, you buy upgrades that shape your wave performance:</div>
-        <div>• <b>Damage / Fire Rate</b>: increases DPS.</div>
-        <div>• <b>Range</b>: lets you engage earlier.</div>
-        <div>• <b>Base HP / Repair / Fortify</b>: improves survivability.</div>
-        <div>• <b>Crit / MultiShot</b>: more explosive damage profile (deterministic crit).</div>
+      <div class="ng-screen-h-section">
+        <div class="ng-screen-h-title">Upgrades</div>
+        <div class="ng-screen-h-line">Buy upgrades in the Tower screen.</div>
+        <div class="ng-screen-h-line">Damage and fire rate raise DPS.</div>
+        <div class="ng-screen-h-line">Range lets you hit enemies earlier.</div>
+        <div class="ng-screen-h-line">Base HP, repair and fortify improve survival.</div>
+        <div class="ng-screen-h-line">Crit and multi-shot add more hits. Crit timing is fixed.</div>
       </div>
 
-      <div style="height:10px"></div>
-
-      <div class="muted">
-        <div style="font-weight:900; margin-bottom:6px">Skills (XP / Level / Skill Points)</div>
-        <div>Skills are a permanent progression layer that gives small, controlled bonuses.</div>
-        <div>• You gain <b>XP at wave end</b>. Higher waves grant more XP via a wave multiplier.</div>
-        <div>• When you <b>level up</b>, you gain <b>1 Skill Point</b>.</div>
-        <div>• Spend Skill Points in the <b>Skills</b> menu (Attack / Defense / Utility).</div>
-        <div>• Tiers are gated per-branch: Tier 2 / 3 / 4 unlock at <b>2 / 4 / 6</b> skills in the same branch.</div>
-        <div>• You can <b>Respec</b> all skills for <b>Palladium</b>; the cost increases each time.</div>
+      <div class="ng-screen-h-section">
+        <div class="ng-screen-h-title">Skills</div>
+        <div class="ng-screen-h-line">Skills are permanent bonuses.</div>
+        <div class="ng-screen-h-line">You gain XP at wave end. Higher waves give more XP.</div>
+        <div class="ng-screen-h-line">Each level grants 1 skill point.</div>
+        <div class="ng-screen-h-line">Spend points in the Skills menu. Branches are Attack, Defense and Utility.</div>
+        <div class="ng-screen-h-line">Tier 2, 3, 4 need 2, 4, 6 branch skills.</div>
+        <div class="ng-screen-h-line">Respec resets all skills for Palladium. The cost rises each time.</div>
       </div>
 
-      <div style="height:10px"></div>
-
-      <div class="muted">
-        <div style="font-weight:900; margin-bottom:6px">Skill Cards (3 Slots)</div>
-        <div>Skill Cards are a <b>loadout</b> system: equip up to <b>3</b> cards to add flashy combat effects.</div>
-        <div>• Open <b>Skill Cards</b> and press <b>Equip</b> to place a card into the first empty slot.</div>
-        <div>• There is <b>no cost</b> to equip/unequip cards. (You only need a free slot.)</div>
-        <div>• You can equip <b>each card at most once</b> at a time.</div>
-        <div class="mono" style="margin-top:6px">Tip: Combine a damage card (Laser / UZI / Lightning) with a control card (Freeze / Wall) for smoother KR.</div>
+      <div class="ng-screen-h-section">
+        <div class="ng-screen-h-title">Skill cards (3 slots)</div>
+        <div class="ng-screen-h-line">Skill cards are a loadout. Equip up to 3.</div>
+        <div class="ng-screen-h-line">Open Skill Cards and press <b>Equip</b>. It fills the first empty slot.</div>
+        <div class="ng-screen-h-line">Equip and unequip are free. You only need a free slot.</div>
+        <div class="ng-screen-h-line">Each card can be equipped once at a time.</div>
+        <div class="ng-screen-h-line mono ng-screen-h-note">Tip: pair a damage card with a control card.</div>
       </div>
 
-      <div style="height:10px"></div>
-
-      <div class="muted">
-        <div style="font-weight:900; margin-bottom:6px">What Does Deterministic (No RNG) Mean?</div>
-        <div>With the same wave, the same upgrades, and the same settings, the game produces the same outcomes.</div>
-        <div>This makes balance and build experiments easier to read: decisions matter more than luck.</div>
+      <div class="ng-screen-h-section">
+        <div class="ng-screen-h-title">Deterministic (no RNG)</div>
+        <div class="ng-screen-h-line">Same wave, upgrades and settings give the same outcome.</div>
+        <div class="ng-screen-h-line">Decisions matter more than luck.</div>
       </div>
 
-      <div style="height:10px"></div>
-
-      <div class="muted">
-        <div style="font-weight:900; margin-bottom:6px">Tips</div>
-        <div>• If you miss the KR target: stabilize DPS first (damage/fire rate), then add survivability.</div>
-        <div>• If too many enemies escape: range + slow + baseHP/repair combos are strong.</div>
-        <div>• If you just leveled up: spend Skill Points in Skills to smooth out your build.</div>
-        <div>• For performance: Settings → <span class="mono">Reduce Effects</span>.</div>
+      <div class="ng-screen-h-section">
+        <div class="ng-screen-h-title">Tips</div>
+        <div class="ng-screen-h-line">Miss the kill ratio target? Fix DPS first, then survival.</div>
+        <div class="ng-screen-h-line">Too many escapes? Try range, slow, base HP and repair.</div>
+        <div class="ng-screen-h-line">Just leveled up? Spend skill points in Skills.</div>
+        <div class="ng-screen-h-line">If frame rate drops, close other browser tabs.</div>
       </div>
     `
 
@@ -2467,7 +2410,7 @@ export function createUIStateMachine(args: UIArgs) {
       backLabel: 'Close',
       onBack: () => overlay.remove(),
     })
-    panel.style.width = 'min(920px, calc(100vw - 20px))'
+    panel.classList.add('ng-screen-modal-panel', 'ng-screen-help-modal')
 
     const overlay = mountModal(panel)
     overlay.addEventListener('pointerdown', (e) => {
@@ -2476,31 +2419,47 @@ export function createUIStateMachine(args: UIArgs) {
   }
 
   function showWaveComplete(report: WaveReport) {
-    const modal = el('div', 'panel')
-    modal.style.position = 'absolute'
-    modal.style.left = '50%'
-    modal.style.top = '18%'
-    modal.style.transform = 'translateX(-50%)'
-    modal.style.width = 'min(680px, calc(100vw - 24px))'
-    modal.style.pointerEvents = 'auto'
+    const modal = el('div', 'panel ng-screen-modal ng-screen-wave-modal')
 
     const h = el('div', 'panel-header')
-    h.textContent = 'WAVE COMPLETE'
+    h.textContent = 'Wave complete'
 
-    const b = el('div', 'panel-body')
+    const b = el('div', 'panel-body ng-screen-body')
     const warn = report.penaltyFactor < 1
 
-    const xpInfo = typeof report.xpGain === 'number' && Number.isFinite(report.xpGain)
-      ? `<div class="muted">XP: <span class="mono">+${Math.max(0, Math.floor(report.xpGain))}</span> • Wave XP Mult: <span class="mono">x${(report.xpMultiplier ?? 1).toFixed(2)}</span> • Level: <span class="mono">${report.levelBefore ?? 0} → ${report.levelAfter ?? (report.levelBefore ?? 0)}</span></div>`
-      : ''
+    const table = el('div', 'ng-screen-table')
+    const tableRow = (k: string, v: string, valueClass?: string) => {
+      const r = el('div', 'ng-screen-tr')
+      const kk = el('div', 'ng-screen-th')
+      kk.textContent = k
+      const vv = el('div', 'mono ng-screen-td' + (valueClass ? ` ${valueClass}` : ''))
+      vv.textContent = v
+      r.append(kk, vv)
+      return r
+    }
 
-    b.innerHTML = `
-      <div class="muted">Killed: <span class="mono">${report.killed}</span> • Escaped: <span class="mono">${report.escaped}</span></div>
-      <div class="muted">KR: <span class="mono">${report.killRatio.toFixed(2)}</span> • Target: <span class="mono">${report.threshold.toFixed(2)}</span></div>
-      <div class="muted">Reward: <span class="mono">${formatNumber(report.rewardGold, lastState?.settings.numberFormat ?? 'suffix')}</span> gold • <span class="mono">${formatPaladyumInt(report.rewardPoints)}</span> Palladium</div>
-      ${xpInfo}
-      <div class="muted" style="margin-top:6px; color:${warn ? 'var(--danger)' : 'var(--c-success)'}">Penalty Multiplier: <span class="mono">x${report.penaltyFactor.toFixed(2)}</span></div>
-    `
+    table.append(
+      tableRow('Killed', String(report.killed)),
+      tableRow('Escaped', String(report.escaped)),
+      tableRow('Kill ratio', report.killRatio.toFixed(2)),
+      tableRow('Threshold', report.threshold.toFixed(2)),
+      tableRow('Gold', formatNumber(report.rewardGold, lastState?.settings.numberFormat ?? 'suffix')),
+      tableRow('Palladium', formatPaladyumInt(report.rewardPoints)),
+    )
+
+    if (typeof report.xpGain === 'number' && Number.isFinite(report.xpGain)) {
+      table.append(
+        tableRow('XP', `+${Math.max(0, Math.floor(report.xpGain))}`),
+        tableRow('Wave XP mult', `x${(report.xpMultiplier ?? 1).toFixed(2)}`),
+        tableRow('Level', `${report.levelBefore ?? 0} → ${report.levelAfter ?? report.levelBefore ?? 0}`),
+      )
+    }
+
+    table.append(
+      tableRow('Penalty', `x${report.penaltyFactor.toFixed(2)}`, warn ? 'ng-screen-val-danger' : 'ng-screen-val-ok'),
+    )
+
+    b.appendChild(table)
 
     const c = btn('Continue', 'btn btn-primary')
     const overlay = mountModal(modal)
@@ -2517,23 +2476,13 @@ export function createUIStateMachine(args: UIArgs) {
 
     c.onclick = () => finish()
 
-    const autoBox = el('div', 'muted')
-    autoBox.style.marginTop = '10px'
-    autoBox.style.fontSize = '12px'
+    const autoBox = el('div', 'ng-screen-auto')
 
-    const autoLabel = el('div', 'mono')
-    autoLabel.style.marginBottom = '6px'
+    const autoLabel = el('div', 'mono ng-screen-auto-label')
 
-    const barOuter = el('div')
-    barOuter.style.height = '6px'
-    barOuter.style.borderRadius = '999px'
-    barOuter.style.background = 'var(--stroke)'
-    barOuter.style.overflow = 'hidden'
+    const barOuter = el('div', 'bar ng-screen-auto-bar')
 
-    const barInner = el('div')
-    barInner.style.height = '100%'
-    barInner.style.width = '0%'
-    barInner.style.background = 'var(--c-success)'
+    const barInner = el('div', 'fill')
     barOuter.appendChild(barInner)
 
     autoBox.append(autoLabel, barOuter)
@@ -2548,8 +2497,7 @@ export function createUIStateMachine(args: UIArgs) {
       if (left <= 0) finish()
     }, 100)
 
-    const row = el('div', 'stack')
-    row.style.marginTop = '10px'
+    const row = el('div', 'ng-screen-actions')
     row.appendChild(c)
     b.append(row, autoBox)
 
@@ -2559,25 +2507,37 @@ export function createUIStateMachine(args: UIArgs) {
   function showOffline(result: OfflineProgressResult) {
     setScreen('offline')
 
-    const modal = el('div', 'panel')
-    modal.style.position = 'absolute'
-    modal.style.left = '50%'
-    modal.style.top = '14%'
-    modal.style.transform = 'translateX(-50%)'
-    modal.style.width = 'min(720px, calc(100vw - 24px))'
-    modal.style.pointerEvents = 'auto'
+    const modal = el('div', 'panel ng-screen-modal ng-screen-offline-modal')
 
     const h = el('div', 'panel-header')
-    h.textContent = 'WHILE YOU WERE OFFLINE'
+    h.textContent = 'Offline progress'
 
-    const b = el('div', 'panel-body')
+    const b = el('div', 'panel-body ng-screen-body')
 
-    b.innerHTML = `
-      <div class="muted">Time: <span class="mono">${formatTimeMMSS(result.elapsedSec)}</span></div>
-      <div class="muted">Estimated waves: <span class="mono">${result.offlineWaves}</span></div>
-      <div class="muted">Gains: <span class="mono">${formatNumber(result.gainedGold, lastState?.settings.numberFormat ?? 'suffix')}</span> (x${result.factorApplied.toFixed(2)})</div>
-      <div class="muted" style="margin-top:6px">Note: ${result.estimatedKillRatioNoteTR}</div>
-    `
+    const table = el('div', 'ng-screen-table')
+    const tableRow = (k: string, v: string) => {
+      const r = el('div', 'ng-screen-tr')
+      const kk = el('div', 'ng-screen-th')
+      kk.textContent = k
+      const vv = el('div', 'mono ng-screen-td')
+      vv.textContent = v
+      r.append(kk, vv)
+      return r
+    }
+
+    table.append(
+      tableRow('Time', formatTimeMMSS(result.elapsedSec)),
+      tableRow('Estimated waves', String(result.offlineWaves)),
+      tableRow(
+        'Gains',
+        `${formatNumber(result.gainedGold, lastState?.settings.numberFormat ?? 'suffix')} (x${result.factorApplied.toFixed(2)})`,
+      ),
+    )
+
+    const note = el('div', 'muted ng-screen-note')
+    note.textContent = `Note: ${result.estimatedKillRatioNoteTR}`
+
+    b.append(table, note)
 
     const overlay = mountModal(modal)
 
@@ -2605,8 +2565,7 @@ export function createUIStateMachine(args: UIArgs) {
       }
     }
 
-    const row = el('div', 'stack')
-    row.style.marginTop = '10px'
+    const row = el('div', 'ng-screen-actions')
     row.append(collect)
     b.appendChild(row)
 
@@ -2614,28 +2573,35 @@ export function createUIStateMachine(args: UIArgs) {
   }
 
   function showGameOver(summary: RunSummary) {
-    const modal = el('div', 'panel')
-    modal.style.position = 'absolute'
-    modal.style.left = '50%'
-    modal.style.top = '18%'
-    modal.style.transform = 'translateX(-50%)'
-    modal.style.width = 'min(640px, calc(100vw - 24px))'
-    modal.style.pointerEvents = 'auto'
+    const modal = el('div', 'panel ng-screen-modal ng-screen-gameover-modal')
 
     const h = el('div', 'panel-header')
-    h.textContent = 'RUN ENDS'
+    h.textContent = 'Run ended'
 
-    const b = el('div', 'panel-body')
-    b.innerHTML = `
-      <div class="muted">Ended at wave: <span class="mono">${summary.endedAtWave}</span></div>
-      <div class="muted">Total gold: <span class="mono">${formatNumber(summary.totalGoldThisRun, lastState?.settings.numberFormat ?? 'suffix')}</span></div>
-      <div class="muted">Time: <span class="mono">${formatTimeMMSS(summary.totalTimeSec)}</span></div>
-    `
+    const b = el('div', 'panel-body ng-screen-body')
+
+    const table = el('div', 'ng-screen-table')
+    const tableRow = (k: string, v: string) => {
+      const r = el('div', 'ng-screen-tr')
+      const kk = el('div', 'ng-screen-th')
+      kk.textContent = k
+      const vv = el('div', 'mono ng-screen-td')
+      vv.textContent = v
+      r.append(kk, vv)
+      return r
+    }
+
+    table.append(
+      tableRow('Ended at wave', String(summary.endedAtWave)),
+      tableRow('Total gold', formatNumber(summary.totalGoldThisRun, lastState?.settings.numberFormat ?? 'suffix')),
+      tableRow('Time', formatTimeMMSS(summary.totalTimeSec)),
+    )
+
+    b.appendChild(table)
 
     const overlay = mountModal(modal)
 
-    const row = el('div', 'stack')
-    row.style.marginTop = '10px'
+    const row = el('div', 'ng-screen-actions')
 
     const menu = btn('Menu', 'btn btn-primary')
     menu.onclick = () => {

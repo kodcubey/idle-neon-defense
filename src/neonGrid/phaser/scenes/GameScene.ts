@@ -76,7 +76,6 @@ export class GameScene extends Phaser.Scene {
 
     this.gfx = this.add.graphics()
     this.fx = this.add.graphics()
-    this.fx.setBlendMode(Phaser.BlendModes.ADD)
 
     this.engine = new SimEngine({
       initialState: bridge.initialState,
@@ -242,7 +241,7 @@ export class GameScene extends Phaser.Scene {
     if (this.enemyDeathFx.length > 64) this.enemyDeathFx = this.enemyDeathFx.slice(-64)
     if (this.projectileImpactFx.length > 96) this.projectileImpactFx = this.projectileImpactFx.slice(-96)
 
-    // Background grid
+    // Palette: every color has one meaning.
     const pal = this.cfg.ui.palette
     const player = hexTo0x(pal.player)
     const special = hexTo0x(pal.special)
@@ -252,159 +251,116 @@ export class GameScene extends Phaser.Scene {
     const danger = hexTo0x(pal.danger)
     const bg = hexTo0x(pal.bg)
 
-    const gridAlpha = reduceFx ? 0.055 : 0.05 + 0.02 * (0.5 + 0.5 * Math.sin(this.vTimeSec * 0.65))
-    this.gfx.lineStyle(1, player, gridAlpha)
+    // Background grid: static 1px neutral lines.
+    this.gfx.lineStyle(1, text, 0.05)
     const grid = 48
     for (let x = 0; x <= w; x += grid) this.gfx.lineBetween(x, 0, x, h)
     for (let y = 0; y <= h; y += grid) this.gfx.lineBetween(0, y, w, y)
 
-    if (!reduceFx) {
-      // Subtle secondary glow grid.
-      const gridAlpha2 = 0.015 + 0.02 * (0.5 + 0.5 * Math.sin(this.vTimeSec * 0.9 + 1.3))
-      this.gfx.lineStyle(2, special, gridAlpha2)
-      for (let x = 0; x <= w; x += grid * 2) this.gfx.lineBetween(x, 0, x, h)
-      for (let y = 0; y <= h; y += grid * 2) this.gfx.lineBetween(0, y, w, y)
-    }
-
-    // Arena bounds (full width/height playfield)
+    // Arena bounds: 1px line.
     const b = pub.arena.bounds
-    this.gfx.lineStyle(2, player, 0.14)
+    this.gfx.lineStyle(1, text, 0.14)
     this.gfx.strokeRect(b.left, b.top, b.right - b.left, b.bottom - b.top)
 
-    // Base zone (escape trigger)
+    // Base zone (escape trigger): flat 1px ring.
     const half = pub.arena.baseHalfSize
-    const basePulse = reduceFx ? 0 : 0.7 + 0.3 * Math.sin(this.vTimeSec * 1.1)
-    this.gfx.lineStyle(2, player, 0.16 + 0.06 * basePulse)
+    this.gfx.lineStyle(1, player, 0.18)
     this.gfx.strokeCircle(pub.arena.center.x, pub.arena.center.y, half)
-    if (!reduceFx) {
-      this.fx.lineStyle(2, player, 0.07)
-      this.fx.strokeCircle(pub.arena.center.x, pub.arena.center.y, half + 4 + 4 * (0.5 + 0.5 * Math.sin(this.vTimeSec * 1.7)))
-    }
 
-    // Tower
-    const towerBob = reduceFx ? 0 : 0.8 * Math.sin(this.vTimeSec * 2.2)
+    // Tower: flat pentagon, 1px outline, center dot.
     const towerX = pub.tower.pos.x
-    const towerY = pub.tower.pos.y + towerBob
-    this.drawTower({ x: towerX, y: towerY, t: this.vTimeSec, reduceFx, player, special, reward, text })
+    const towerY = pub.tower.pos.y
+    this.drawTower({ x: towerX, y: towerY, player, bg })
+
+    // Range ring: dashed 1px at 25% alpha.
+    this.drawDashedCircle(towerX, towerY, pub.tower.range, 0.25, player)
 
     const skillCardsEquipped = (pub.state as any).skillCardsEquipped as Record<number, string | null> | undefined
     const hasCard = (id: string) => !!skillCardsEquipped && (skillCardsEquipped[1] === id || skillCardsEquipped[2] === id || skillCardsEquipped[3] === id)
 
-    // Persistent Skill Card visuals (ultra visible, but still cheap).
+    // ---- Skill Card visuals: thin flat line work in the special color ----
     if (!reduceFx && hasCard('SC_SHIELD_DOME')) {
-      const pulse = 0.5 + 0.5 * Math.sin(this.vTimeSec * 1.35)
-      const r = pub.arena.baseHalfSize + 30 + 8 * pulse
-      this.fx.lineStyle(4, player, 0.14)
-      this.fx.strokeCircle(pub.arena.center.x, pub.arena.center.y, r)
-      this.fx.lineStyle(3, special, 0.10)
-      this.fx.strokeCircle(pub.arena.center.x, pub.arena.center.y, r * 0.86)
-      this.fx.lineStyle(2, player, 0.07)
-      this.fx.strokeCircle(pub.arena.center.x, pub.arena.center.y, r * 1.08)
-      this.fx.fillStyle(player, 0.020)
-      this.fx.fillCircle(pub.arena.center.x, pub.arena.center.y, r * 0.84)
+      this.drawDashedCircle(pub.arena.center.x, pub.arena.center.y, pub.arena.baseHalfSize + 30, 0.4, special)
+      this.gfx.lineStyle(1, special, 0.2)
+      this.gfx.strokeCircle(pub.arena.center.x, pub.arena.center.y, (pub.arena.baseHalfSize + 30) * 0.86)
     }
 
     if (!reduceFx && hasCard('SC_WALL_FIELD')) {
       const rr = Math.max(40, Math.min(pub.tower.range * 0.65, pub.tower.range))
-      const a = 0.10 + 0.06 * (0.5 + 0.5 * Math.sin(this.vTimeSec * 0.9 + 0.7))
-      this.gfx.lineStyle(3, player, a)
-      this.gfx.strokeCircle(towerX, towerY, rr)
-      this.fx.lineStyle(2, special, 0.05 + 0.02 * (0.5 + 0.5 * Math.sin(this.vTimeSec * 1.6)))
-      this.fx.strokeCircle(towerX, towerY, rr + 10)
+      this.drawDashedCircle(towerX, towerY, rr, 0.3, special)
     }
 
     if (!reduceFx && hasCard('SC_SPIN_SWORD')) {
       const r = 72
       const phase = this.vTimeSec * 2.2
-      this.fx.lineStyle(3, success, 0.12)
-      this.fx.strokeCircle(towerX, towerY, r)
-      this.fx.lineStyle(2, special, 0.06)
-      this.fx.strokeCircle(towerX, towerY, r * 0.86)
+      this.gfx.lineStyle(1, special, 0.25)
+      this.gfx.strokeCircle(towerX, towerY, r)
+      this.gfx.lineStyle(1.5, special, 0.5)
       for (let i = 0; i < 3; i++) {
-        const a0 = phase + i * (Math.PI * 2) / 3
-        const a1 = a0 + 0.75
-        const x0 = towerX + Math.cos(a0) * r
-        const y0 = towerY + Math.sin(a0) * r
-        const x1 = towerX + Math.cos(a1) * (r + 10)
-        const y1 = towerY + Math.sin(a1) * (r + 10)
-        this.fx.lineStyle(6, success, 0.08)
-        this.fx.lineBetween(x0, y0, x1, y1)
-        this.fx.lineStyle(2, player, 0.05)
-        this.fx.lineBetween(x0, y0, x1, y1)
+        const a0 = phase + (i * Math.PI * 2) / 3
+        this.gfx.lineBetween(
+          towerX + Math.cos(a0) * 12,
+          towerY + Math.sin(a0) * 12,
+          towerX + Math.cos(a0) * r,
+          towerY + Math.sin(a0) * r,
+        )
       }
     }
 
     if (!reduceFx && hasCard('SC_DRONE_GUNNER')) {
       const a = this.vTimeSec * 2.1
-      const ox = Math.cos(a) * 44
-      const oy = Math.sin(a) * 44
-      const x = towerX + ox
-      const y = towerY + oy
-      const p = 0.5 + 0.5 * Math.sin(this.vTimeSec * 6.5)
-      this.fx.lineStyle(3, special, 0.14)
-      this.fx.strokeCircle(x, y, 9 + 2 * p)
-      this.fx.lineStyle(2, player, 0.10)
-      this.fx.strokeCircle(x, y, 16 + 3 * (1 - p))
-      this.fx.fillStyle(special, 0.03)
-      this.fx.fillCircle(x, y, 7)
+      const x = towerX + Math.cos(a) * 44
+      const y = towerY + Math.sin(a) * 44
+      this.gfx.lineStyle(1, success, 0.8)
+      this.gfx.strokeRect(x - 4, y - 4, 8, 8)
+      this.gfx.lineStyle(1, success, 0.5)
+      this.gfx.lineBetween(x, y - 8, x, y - 4)
+      this.gfx.lineBetween(x + 4, y, x + 8, y)
     }
 
-    // UZI: tower aura to clearly signal the card.
     if (!reduceFx && hasCard('SC_UZI_SPRAY')) {
-      const p = 0.5 + 0.5 * Math.sin(this.vTimeSec * 7.0)
-      const r = 24 + 8 * (1 - p)
-      this.fx.lineStyle(3, special, 0.10 + 0.05 * p)
-      this.fx.strokeCircle(towerX, towerY, r)
-      this.fx.lineStyle(2, player, 0.06)
-      this.fx.strokeCircle(towerX, towerY, r + 10)
+      this.gfx.lineStyle(1, special, 0.3)
+      this.gfx.strokeCircle(towerX, towerY, 24)
+      this.gfx.lineBetween(towerX - 28, towerY, towerX - 24, towerY)
+      this.gfx.lineBetween(towerX + 24, towerY, towerX + 28, towerY)
     }
 
-    // Lightning: small orbiting sparks.
     if (!reduceFx && hasCard('SC_LIGHTNING_ARC')) {
       const r = 34
       const phase = this.vTimeSec * 3.1
+      this.gfx.lineStyle(1, special, 0.4)
       for (let i = 0; i < 3; i++) {
         const a = phase + (i * Math.PI * 2) / 3
         const x = towerX + Math.cos(a) * r
         const y = towerY + Math.sin(a) * r
-        this.fx.fillStyle(player, 0.06)
-        this.fx.fillCircle(x, y, 4.2)
-        this.fx.fillStyle(special, 0.03)
-        this.fx.fillCircle(x, y, 7.5)
+        this.gfx.lineBetween(x - 3, y, x + 3, y)
+        this.gfx.lineBetween(x, y - 3, x, y + 3)
       }
     }
 
-    // Ricochet: chevrons.
     if (!reduceFx && hasCard('SC_RICOCHET')) {
       const rr = 36
       const phase = this.vTimeSec * 2.0
+      this.gfx.lineStyle(1, special, 0.35)
       for (let i = 0; i < 2; i++) {
         const a = phase + i * Math.PI
-        const x0 = towerX + Math.cos(a) * rr
-        const y0 = towerY + Math.sin(a) * rr
-        const x1 = towerX + Math.cos(a + 0.35) * (rr + 10)
-        const y1 = towerY + Math.sin(a + 0.35) * (rr + 10)
-        this.fx.lineStyle(4, success, 0.08)
-        this.fx.lineBetween(x0, y0, x1, y1)
-        this.fx.lineStyle(2, player, 0.04)
-        this.fx.lineBetween(x0, y0, x1, y1)
+        this.gfx.lineBetween(
+          towerX + Math.cos(a) * rr,
+          towerY + Math.sin(a) * rr,
+          towerX + Math.cos(a + 0.35) * (rr + 10),
+          towerY + Math.sin(a + 0.35) * (rr + 10),
+        )
       }
     }
 
-    // Freeze pulse: cold ring hint.
     if (!reduceFx && hasCard('SC_FREEZE_PULSE')) {
-      const p = 0.5 + 0.5 * Math.sin(this.vTimeSec * 1.9 + 0.8)
-      const r = pub.tower.range * 0.28 + 18 + 10 * p
-      this.fx.lineStyle(2, player, 0.04 + 0.03 * p)
-      this.fx.strokeCircle(towerX, towerY, r)
+      const r = pub.tower.range * 0.28 + 18
+      this.drawDashedCircle(towerX, towerY, r, 0.2, special)
     }
 
-    // Mine grid: subtle warning halo.
     if (!reduceFx && hasCard('SC_MINE_GRID')) {
-      const p = 0.5 + 0.5 * Math.sin(this.vTimeSec * 2.2)
-      const r = 22 + 10 * p
-      this.fx.lineStyle(2, success, 0.05 + 0.03 * p)
-      this.fx.strokeCircle(towerX, towerY, r)
+      this.gfx.lineStyle(1, special, 0.3)
+      this.gfx.strokeRect(towerX - 22, towerY - 22, 44, 44)
     }
 
     // Laser Beam visual to the current lead enemy (sim handles damage ticks).
@@ -419,64 +375,39 @@ export class GameScene extends Phaser.Scene {
         if (!best || d < best.d || (d === best.d && e.id < best.e.id)) best = { e, d }
       }
       if (best) {
-        const k = 0.5 + 0.5 * Math.sin(this.vTimeSec * 12.5)
-        this.fx.lineStyle(10, special, 0.035 + 0.03 * k)
-        this.fx.lineBetween(towerX, towerY, best.e.x, best.e.y)
-        this.fx.lineStyle(4, player, 0.06)
-        this.fx.lineBetween(towerX, towerY, best.e.x, best.e.y)
-        this.fx.lineStyle(2, success, 0.03)
-        this.fx.lineBetween(towerX, towerY, best.e.x, best.e.y)
-        this.fx.fillStyle(special, 0.04)
-        this.fx.fillCircle(best.e.x, best.e.y, 14 + 10 * k)
-
-        // Impact spark petals (deterministic) around the target.
-        const petals = 6
-        const phase = best.e.id * 0.41 + this.vTimeSec * 4.2
-        for (let i = 0; i < petals; i++) {
-          const a = phase + (i * Math.PI * 2) / petals
-          const r0 = 10
-          const r1 = 18 + 10 * k
-          const x0 = best.e.x + Math.cos(a) * r0
-          const y0 = best.e.y + Math.sin(a) * r0
-          const x1 = best.e.x + Math.cos(a) * r1
-          const y1 = best.e.y + Math.sin(a) * r1
-          this.fx.lineStyle(3, special, 0.08)
-          this.fx.lineBetween(x0, y0, x1, y1)
-          this.fx.lineStyle(2, player, 0.05)
-          this.fx.lineBetween(x0, y0, x1, y1)
-        }
+        this.gfx.lineStyle(1.5, special, 0.6)
+        this.gfx.lineBetween(towerX, towerY, best.e.x, best.e.y)
+        this.gfx.lineStyle(1, special, 0.5)
+        this.gfx.lineBetween(best.e.x - 6, best.e.y, best.e.x + 6, best.e.y)
+        this.gfx.lineBetween(best.e.x, best.e.y - 6, best.e.x, best.e.y + 6)
       }
     }
 
-    // Skills runtime visuals (buffs + procs).
+    // Skills runtime visuals (buffs + procs): static 1px line work.
     const sr = pub.skillsRuntime
     if (!reduceFx && sr) {
       if (sr.adrenalActive) {
-        const p = 0.5 + 0.5 * Math.sin(this.vTimeSec * 3.6)
-        this.fx.lineStyle(3, success, 0.08 + 0.04 * p)
-        this.fx.strokeCircle(towerX, towerY, 30 + 10 * (1 - p))
+        this.gfx.lineStyle(1, special, 0.35)
+        this.gfx.strokeCircle(towerX, towerY, 30)
       }
       if (sr.tacticalActive) {
-        const p = 0.5 + 0.5 * Math.sin(this.vTimeSec * 2.4 + 1)
-        this.fx.lineStyle(2, player, 0.05 + 0.03 * p)
-        this.fx.strokeCircle(towerX, towerY, pub.tower.range + 10 + 10 * p)
+        this.drawDashedCircle(towerX, towerY, pub.tower.range + 10, 0.2, special)
       }
       if (sr.guardChargeReady) {
-        const p = 0.5 + 0.5 * Math.sin(this.vTimeSec * 5.2)
-        this.fx.lineStyle(2, player, 0.06 + 0.04 * p)
-        this.fx.strokeCircle(towerX, towerY, 20 + 6 * p)
+        this.gfx.lineStyle(1, special, 0.4)
+        this.gfx.strokeRect(towerX - 16, towerY - 16, 32, 32)
       }
 
       // Aegis charges shown as small arcs around the base.
       const charges = Math.max(0, Math.floor(sr.aegisCharge ?? 0))
       if (charges > 0) {
         const r = pub.arena.baseHalfSize + 14
+        this.gfx.lineStyle(1.5, special, 0.45)
         for (let i = 0; i < Math.min(2, charges); i++) {
-          const a0 = this.vTimeSec * 1.1 + i * Math.PI
-          this.fx.lineStyle(4, special, 0.06)
-          this.fx.beginPath()
-          this.fx.arc(pub.arena.center.x, pub.arena.center.y, r, a0, a0 + 1.25)
-          this.fx.strokePath()
+          const a0 = Math.PI / 4 + i * Math.PI
+          this.gfx.beginPath()
+          this.gfx.arc(pub.arena.center.x, pub.arena.center.y, r, a0, a0 + 0.9)
+          this.gfx.strokePath()
         }
       }
 
@@ -501,31 +432,21 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // Tower pulse/recoil feedback on shots (purely visual).
-    if (!reduceFx && this.vTimeSec < this.towerPulseUntilSec) {
-      const k = clamp01((this.towerPulseUntilSec - this.vTimeSec) / 0.14)
-      const r = 16 + (1 - k) * 26
-      this.fx.lineStyle(2, success, 0.10 * k)
-      this.fx.strokeCircle(towerX, towerY, r)
-      this.fx.lineStyle(2, player, 0.06 * k)
-      this.fx.strokeCircle(towerX, towerY, r * 0.72)
-    }
-
-    // Base HP (shown as a bar above the tower/base)
+    // Base HP bar (flat, 1px border).
     const maxHP = Math.max(1, calcBaseHPMax(pub.state, this.cfg))
     const hpPct = clamp01(pub.state.baseHP / maxHP)
     const barW = 58
-    const barH = 7
+    const barH = 6
     const x0 = pub.tower.pos.x - barW / 2
     const y0 = pub.tower.pos.y - 18
-    this.gfx.fillStyle(bg, 0.65)
-    this.gfx.fillRoundedRect(x0, y0, barW, barH, 3)
-    this.gfx.lineStyle(1, player, 0.22)
-    this.gfx.strokeRoundedRect(x0, y0, barW, barH, 3)
-    this.gfx.fillStyle(success, 0.85)
-    this.gfx.fillRoundedRect(x0 + 1, y0 + 1, Math.max(0, (barW - 2) * hpPct), barH - 2, 2)
+    this.gfx.fillStyle(bg, 0.85)
+    this.gfx.fillRect(x0, y0, barW, barH)
+    this.gfx.fillStyle(success, 0.9)
+    this.gfx.fillRect(x0 + 1, y0 + 1, Math.max(0, (barW - 2) * hpPct), barH - 2)
+    this.gfx.lineStyle(1, text, 0.3)
+    this.gfx.strokeRect(x0, y0, barW, barH)
 
-    // Base damage feedback (very subtle).
+    // Base damage feedback (state/timers unchanged).
     if (!Number.isFinite(this.prevBaseHP)) this.prevBaseHP = pub.state.baseHP
     if (pub.state.baseHP < this.prevBaseHP - 1e-9) {
       if (!reduceFx) {
@@ -537,32 +458,19 @@ export class GameScene extends Phaser.Scene {
     }
     this.prevBaseHP = pub.state.baseHP
 
-    // Base impact / escape shockwave + subtle screen flash.
+    // Base impact / escape shockwave: flat danger line work.
     if (!reduceFx && this.vTimeSec < this.baseImpactUntilSec) {
       const k = clamp01((this.baseImpactUntilSec - this.vTimeSec) / 0.45)
-      const b = pub.arena.baseHalfSize
-      const r1 = b + (1 - k) * 120
-      const r2 = b * 0.9 + (1 - k) * 70
-      this.fx.lineStyle(3, danger, 0.16 * k)
-      this.fx.strokeCircle(pub.arena.center.x, pub.arena.center.y, r1)
-      this.fx.lineStyle(2, special, 0.08 * k)
-      this.fx.strokeCircle(pub.arena.center.x, pub.arena.center.y, r2)
-      this.fx.fillStyle(danger, 0.020 * k)
-      this.fx.fillCircle(pub.arena.center.x, pub.arena.center.y, r2)
-
-      // Full-screen flash to sell the "escape hit".
-      this.fx.fillStyle(danger, 0.018 * k)
-      this.fx.fillRect(0, 0, w, h)
+      const bSize = pub.arena.baseHalfSize
+      const r1 = bSize + (1 - k) * 120
+      this.gfx.lineStyle(1, danger, 0.5 * k)
+      this.gfx.strokeCircle(pub.arena.center.x, pub.arena.center.y, r1)
+      this.gfx.lineStyle(1, danger, 0.25 * k)
+      this.gfx.strokeCircle(pub.arena.center.x, pub.arena.center.y, bSize)
     }
 
-    // Range ring (subtle)
-    const rangeAlpha = reduceFx ? 0.16 : 0.12 + 0.06 * (0.5 + 0.5 * Math.sin(this.vTimeSec * 1.15))
-    this.gfx.lineStyle(1, player, rangeAlpha)
-    this.gfx.strokeCircle(towerX, towerY, pub.tower.range)
-
-    // Projectiles
+    // Projectiles: 1.5px line segments, no halo.
     if (pub.projectiles.length > 0) {
-      this.gfx.fillStyle(player, 0.9)
       let shotThisFrame = false
       let critShotThisFrame = false
       for (const p of pub.projectiles) {
@@ -582,7 +490,7 @@ export class GameScene extends Phaser.Scene {
 
           // Also drive enemy hit flash so impacts + enemy feedback match.
           // If the enemy died this frame, the death burst will dominate anyway.
-          this.setEnemyHitFx(p.targetEnemyId, crit ? 0.22 : 0.16, crit)
+          this.setEnemyHitFx(p.targetEnemyId, 0.12, crit)
 
           // Small camera shake on crit impacts (throttled).
           if (crit && this.vTimeSec - this.lastImpactShakeAtSec > 0.12) {
@@ -600,60 +508,23 @@ export class GameScene extends Phaser.Scene {
 
         const kind = (p as any).kind as string | undefined
         const isCrit = p.damageMult > 1.000001
-        const base = kind === 'UZI' ? special : kind === 'DRONE' ? success : player
+        const base = kind === 'UZI' || kind === 'DRONE' ? special : player
         const c = isCrit ? reward : base
 
-        if (!reduceFx && prev && wasAlive) {
-          // Directional additive trail (thicker for crits).
-          const dx = p.x - prev.x
-          const dy = p.y - prev.y
-          const dist = Math.hypot(dx, dy)
-          const a = clamp01((dist / 18) * (isCrit ? 1.15 : 1))
-          const w = kind === 'UZI' ? (isCrit ? 3 : 2) : isCrit ? 4 : 3
-          const alpha = kind === 'UZI' ? 0.10 : isCrit ? 0.13 : 0.11
-          this.fx.lineStyle(w, c, alpha * a)
-          this.fx.lineBetween(prev.x, prev.y, p.x, p.y)
+        const dx = prev ? p.x - prev.x : 0
+        const dy = prev ? p.y - prev.y : 0
+        const dist = Math.hypot(dx, dy)
+        const inv = dist <= 1e-6 ? 0 : 1 / dist
+        const nx = dx * inv
+        const ny = dy * inv
+        const len = (kind === 'UZI' ? 7 : 9) + Math.min(8, dist * 0.5)
 
-          // UZI: add twin tracer offsets for the "spray" feel.
-          if (kind === 'UZI' && dist > 0.8) {
-            const inv = dist <= 1e-6 ? 0 : 1 / dist
-            const nx = -dy * inv
-            const ny = dx * inv
-            const off = isCrit ? 2.2 : 1.8
-            this.fx.lineStyle(isCrit ? 3 : 2, special, 0.07 * a)
-            this.fx.lineBetween(prev.x + nx * off, prev.y + ny * off, p.x + nx * off, p.y + ny * off)
-            this.fx.lineBetween(prev.x - nx * off, prev.y - ny * off, p.x - nx * off, p.y - ny * off)
-          }
-
-          // Soft glow head.
-          const head = kind === 'UZI' ? (isCrit ? 6.0 : 5.2) : isCrit ? 7.5 : 6.0
-          this.fx.fillStyle(c, (isCrit ? 0.08 : 0.06) * a)
-          this.fx.fillCircle(p.x, p.y, head)
-        }
-
-        // Bolt-style projectile body: a short streak in travel direction.
+        this.gfx.lineStyle(isCrit ? 2 : 1.5, c, 0.9)
         if (prev) {
-          const dx = p.x - prev.x
-          const dy = p.y - prev.y
-          const dist = Math.hypot(dx, dy)
-          const inv = dist <= 1e-6 ? 0 : 1 / dist
-          const nx = dx * inv
-          const ny = dy * inv
-          const len0 = kind === 'UZI' ? (isCrit ? 8.0 : 6.5) : isCrit ? 9.5 : 7.5
-          const len = len0 + Math.min(10, dist * 0.55)
-          const bx0 = p.x - nx * len
-          const by0 = p.y - ny * len
-          const bx1 = p.x + nx * 2.2
-          const by1 = p.y + ny * 2.2
-
-          this.gfx.lineStyle(isCrit ? 3 : 2, c, 0.95)
-          this.gfx.lineBetween(bx0, by0, bx1, by1)
-          this.gfx.fillStyle(c, 0.9)
-          this.gfx.fillCircle(p.x, p.y, kind === 'UZI' ? (isCrit ? 2.6 : 2.2) : isCrit ? 2.9 : 2.4)
+          this.gfx.lineBetween(p.x - nx * len, p.y - ny * len, p.x + nx * 1.5, p.y + ny * 1.5)
         } else {
           // Fallback first frame.
-          this.gfx.fillStyle(c, 0.9)
-          this.gfx.fillCircle(p.x, p.y, isCrit ? 3.0 : 2.5)
+          this.gfx.lineBetween(p.x - 2, p.y, p.x + 2, p.y)
         }
       }
 
@@ -675,76 +546,26 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // Projectile impacts.
+    // Projectile impacts: brief hit flashes only (<= 120 ms).
     if (!reduceFx && this.projectileImpactFx.length > 0) {
       const keep: typeof this.projectileImpactFx = []
       for (const fx of this.projectileImpactFx) {
         const age = this.vTimeSec - fx.t0
-        const dur = fx.crit ? 0.28 : 0.22
+        const dur = 0.12
         if (age < 0 || age > dur) continue
         keep.push(fx)
 
         const k = clamp01(1 - age / dur)
         const kind = fx.kind
-        const baseC = kind === 'UZI' ? special : kind === 'DRONE' ? success : player
+        const baseC = kind === 'UZI' || kind === 'DRONE' ? special : player
         const c = fx.crit ? reward : baseC
-        const r = (fx.crit ? 6 : 5) + age * (fx.crit ? 90 : 70)
-
-        this.fx.lineStyle(fx.crit ? 3 : 2, c, 0.16 * k)
-        this.fx.strokeCircle(fx.x, fx.y, r)
-        this.fx.lineStyle(2, special, 0.06 * k)
-        this.fx.strokeCircle(fx.x, fx.y, r * 0.62)
-        this.fx.fillStyle(c, 0.03 * k)
-        this.fx.fillCircle(fx.x, fx.y, r * 0.35)
-
-        // Kind-specific accent.
-        if (kind === 'UZI') {
-          // Micro "X" slashes.
-          const rr = 10 + (1 - k) * 26
-          this.fx.lineStyle(3, special, 0.10 * k)
-          this.fx.lineBetween(fx.x - rr, fx.y - rr, fx.x + rr, fx.y + rr)
-          this.fx.lineBetween(fx.x - rr, fx.y + rr, fx.x + rr, fx.y - rr)
-        } else if (kind === 'DRONE') {
-          // Tiny triangle pop.
-          const rr = 12 + (1 - k) * 18
-          const a0 = fx.id * 0.29
-          const x0 = fx.x + Math.cos(a0) * rr
-          const y0 = fx.y + Math.sin(a0) * rr
-          const x1 = fx.x + Math.cos(a0 + 2.09) * rr
-          const y1 = fx.y + Math.sin(a0 + 2.09) * rr
-          const x2 = fx.x + Math.cos(a0 + 4.18) * rr
-          const y2 = fx.y + Math.sin(a0 + 4.18) * rr
-          this.fx.lineStyle(3, success, 0.10 * k)
-          this.fx.lineBetween(x0, y0, x1, y1)
-          this.fx.lineBetween(x1, y1, x2, y2)
-          this.fx.lineBetween(x2, y2, x0, y0)
-        }
-
-        // Mini sparks (deterministic): 3 rays for normal, 5 for crit.
-        const rays = fx.crit ? 5 : 3
-        const baseLen = fx.crit ? 18 : 13
-        const spread = fx.crit ? 0.9 : 0.75
-        const phase = (fx.id % 17) * 0.37
-        for (let i = 0; i < rays; i++) {
-          // Use a mix of travel direction and a deterministic offset.
-          const off = (i - (rays - 1) / 2) * spread + 0.25 * Math.sin(phase + i * 1.7)
-          const a = fx.a + off
-          const len = baseLen * (0.55 + 0.45 * Math.sin(phase + i * 2.1 + 1.2))
-          const x0 = fx.x + Math.cos(a) * (4 + (1 - k) * 3)
-          const y0 = fx.y + Math.sin(a) * (4 + (1 - k) * 3)
-          const x1 = x0 + Math.cos(a) * len * k
-          const y1 = y0 + Math.sin(a) * len * k
-
-          this.fx.lineStyle(fx.crit ? 3 : 2, c, (fx.crit ? 0.13 : 0.11) * k)
-          this.fx.lineBetween(x0, y0, x1, y1)
-          this.fx.lineStyle(2, special, 0.05 * k)
-          this.fx.lineBetween(x0, y0, x1, y1)
-        }
+        this.fx.lineStyle(1, c, 0.7 * k)
+        this.fx.strokeCircle(fx.x, fx.y, 3 + age * 60)
       }
       this.projectileImpactFx = keep
     }
 
-    // Skill Card bursts (from sim events): lightning, ricochet, pulses.
+    // Skill Card bursts (from sim events): lightning, ricochet, pulses (flat line work).
     if (!reduceFx && this.cardFxBursts.length > 0) {
       const keep: typeof this.cardFxBursts = []
       for (const bfx of this.cardFxBursts) {
@@ -759,8 +580,7 @@ export class GameScene extends Phaser.Scene {
 
         if (fx.kind === 'LIGHTNING_ARC' || fx.kind === 'RICOCHET') {
           const isRic = fx.kind === 'RICOCHET'
-          const c = fx.kind === 'LIGHTNING_ARC' ? player : success
-          const rays = isRic ? 6 : 7
+          const rays = 7
           const dx = fx.x1 - fx.x0
           const dy = fx.y1 - fx.y0
           const dist = Math.hypot(dx, dy)
@@ -769,149 +589,126 @@ export class GameScene extends Phaser.Scene {
           const ny = dx * inv
           const phase = fx.id * 0.71
 
-          // Main glow.
           if (isRic) {
             // Segmented line to read as "bounce".
             const segs = 5
+            this.gfx.lineStyle(1.5, special, 0.7 * k)
             for (let i = 0; i < segs; i++) {
               const t0 = i / segs
               const t1 = (i + 0.65) / segs
-              const x0 = fx.x0 + dx * t0
-              const y0 = fx.y0 + dy * t0
-              const x1 = fx.x0 + dx * Math.min(1, t1)
-              const y1 = fx.y0 + dy * Math.min(1, t1)
-              this.fx.lineStyle(8, success, 0.050 * k)
-              this.fx.lineBetween(x0, y0, x1, y1)
-              this.fx.lineStyle(3, player, 0.045 * k)
-              this.fx.lineBetween(x0, y0, x1, y1)
+              this.gfx.lineBetween(
+                fx.x0 + dx * t0,
+                fx.y0 + dy * t0,
+                fx.x0 + dx * Math.min(1, t1),
+                fx.y0 + dy * Math.min(1, t1),
+              )
+            }
+
+            // Endpoint star.
+            const star = 6
+            const rr0 = 8
+            const rr1 = 20 + 12 * (1 - k)
+            const ph = fx.id * 0.33
+            this.gfx.lineStyle(1, special, 0.45 * k)
+            for (let i = 0; i < star; i++) {
+              const a = ph + (i * Math.PI * 2) / star
+              this.gfx.lineBetween(
+                fx.x1 + Math.cos(a) * rr0,
+                fx.y1 + Math.sin(a) * rr0,
+                fx.x1 + Math.cos(a) * rr1,
+                fx.y1 + Math.sin(a) * rr1,
+              )
             }
           } else {
-            this.fx.lineStyle(9, c, 0.055 * k)
-            this.fx.lineBetween(fx.x0, fx.y0, fx.x1, fx.y1)
-            this.fx.lineStyle(4, special, 0.08 * k)
-            this.fx.lineBetween(fx.x0, fx.y0, fx.x1, fx.y1)
-          }
-
-          // Jagged filament.
-          if (!isRic) {
-            this.fx.lineStyle(3, c, 0.18 * k)
+            // Jagged filament.
+            this.gfx.lineStyle(1.5, special, 0.75 * k)
             let px = fx.x0
             let py = fx.y0
             for (let i = 1; i <= rays; i++) {
               const t = i / rays
-              const wob = (Math.sin(phase + i * 2.0) + 0.5 * Math.sin(phase * 0.7 + i * 3.3)) * (8 + 10 * (1 - k))
+              const wob = (Math.sin(phase + i * 2.0) + 0.5 * Math.sin(phase * 0.7 + i * 3.3)) * (6 + 8 * (1 - k))
               const x = fx.x0 + dx * t + nx * wob
               const y = fx.y0 + dy * t + ny * wob
-              this.fx.lineBetween(px, py, x, y)
+              this.gfx.lineBetween(px, py, x, y)
               px = x
               py = y
             }
 
-            // Extra branching filament for "bigger" lightning.
-            this.fx.lineStyle(2, player, 0.12 * k)
+            // Secondary branching filament.
+            this.gfx.lineStyle(1, special, 0.35 * k)
             let bx = fx.x0
             let by = fx.y0
             for (let i = 1; i <= rays; i++) {
               const t = i / rays
-              const wob = (Math.sin(phase * 1.3 + i * 2.6) - 0.6 * Math.sin(phase + i * 1.9)) * (5 + 9 * (1 - k))
+              const wob = (Math.sin(phase * 1.3 + i * 2.6) - 0.6 * Math.sin(phase + i * 1.9)) * (4 + 7 * (1 - k))
               const x = fx.x0 + dx * t + nx * wob
               const y = fx.y0 + dy * t + ny * wob
-              this.fx.lineBetween(bx, by, x, y)
+              this.gfx.lineBetween(bx, by, x, y)
               bx = x
               by = y
             }
+
+            this.gfx.lineStyle(1, special, 0.4 * k)
+            this.gfx.strokeCircle(fx.x1, fx.y1, 8 + 10 * (1 - k))
           }
-
-          this.fx.fillStyle(c, 0.06 * k)
-          this.fx.fillCircle(fx.x1, fx.y1, 16 + 16 * (1 - k))
-
-          if (isRic) {
-            // Endpoint star.
-            const star = 6
-            const rr0 = 10
-            const rr1 = 24 + 16 * (1 - k)
-            const ph = fx.id * 0.33
-            for (let i = 0; i < star; i++) {
-              const a = ph + (i * Math.PI * 2) / star
-              const x0 = fx.x1 + Math.cos(a) * rr0
-              const y0 = fx.y1 + Math.sin(a) * rr0
-              const x1 = fx.x1 + Math.cos(a) * rr1
-              const y1 = fx.y1 + Math.sin(a) * rr1
-              this.fx.lineStyle(3, success, 0.08 * k)
-              this.fx.lineBetween(x0, y0, x1, y1)
-            }
-          }
-
-          // Subtle shock flash.
-          this.fx.fillStyle(c, 0.007 * k)
-          this.fx.fillRect(0, 0, w, h)
         } else if (fx.kind === 'MINE_BLAST') {
           const r = fx.r + (1 - k) * 140
-          this.fx.lineStyle(4, success, 0.20 * k)
-          this.fx.strokeCircle(fx.x, fx.y, r)
-          this.fx.lineStyle(3, special, 0.14 * k)
-          this.fx.strokeCircle(fx.x, fx.y, r * 0.66)
-          this.fx.fillStyle(success, 0.035 * k)
-          this.fx.fillCircle(fx.x, fx.y, r * 0.52)
+          this.gfx.lineStyle(1.5, special, 0.55 * k)
+          this.gfx.strokeCircle(fx.x, fx.y, r)
+          this.gfx.lineStyle(1, special, 0.3 * k)
+          this.gfx.strokeCircle(fx.x, fx.y, fx.r)
 
           // Debris rays.
           const rays = 10
           const phase = fx.id * 0.42
+          this.gfx.lineStyle(1, special, 0.35 * k)
           for (let i = 0; i < rays; i++) {
             const a = phase + (i * Math.PI * 2) / rays
-            const rr0 = fx.r * 0.4
-            const rr1 = r * 0.95
-            const x0 = fx.x + Math.cos(a) * rr0
-            const y0 = fx.y + Math.sin(a) * rr0
-            const x1 = fx.x + Math.cos(a) * rr1
-            const y1 = fx.y + Math.sin(a) * rr1
-            this.fx.lineStyle(3, success, 0.06 * k)
-            this.fx.lineBetween(x0, y0, x1, y1)
+            this.gfx.lineBetween(
+              fx.x + Math.cos(a) * (fx.r * 0.4),
+              fx.y + Math.sin(a) * (fx.r * 0.4),
+              fx.x + Math.cos(a) * (r * 0.95),
+              fx.y + Math.sin(a) * (r * 0.95),
+            )
           }
 
-          // Screen flash + tiny shake to sell explosion.
-          this.fx.fillStyle(success, 0.010 * k)
-          this.fx.fillRect(0, 0, w, h)
           if (k > 0.92) this.cameras.main.shake(60, 0.0012)
         } else if (fx.kind === 'FREEZE_PULSE') {
           const r = fx.r + (1 - k) * 120
-          this.fx.lineStyle(4, player, 0.16 * k)
-          this.fx.strokeCircle(fx.x, fx.y, r)
-          this.fx.lineStyle(3, special, 0.10 * k)
-          this.fx.strokeCircle(fx.x, fx.y, r * 0.7)
-          this.fx.fillStyle(player, 0.015 * k)
-          this.fx.fillCircle(fx.x, fx.y, r * 0.6)
+          this.gfx.lineStyle(1.5, special, 0.5 * k)
+          this.gfx.strokeCircle(fx.x, fx.y, r)
+          this.gfx.lineStyle(1, special, 0.3 * k)
+          this.gfx.strokeCircle(fx.x, fx.y, fx.r)
 
           // Snowflake spokes.
           const spokes = 8
           const phase = fx.id * 0.27
+          this.gfx.lineStyle(1, special, 0.3 * k)
           for (let i = 0; i < spokes; i++) {
             const a = phase + (i * Math.PI * 2) / spokes
-            const x0 = fx.x + Math.cos(a) * (r * 0.2)
-            const y0 = fx.y + Math.sin(a) * (r * 0.2)
-            const x1 = fx.x + Math.cos(a) * (r * 0.95)
-            const y1 = fx.y + Math.sin(a) * (r * 0.95)
-            this.fx.lineStyle(3, player, 0.07 * k)
-            this.fx.lineBetween(x0, y0, x1, y1)
+            this.gfx.lineBetween(
+              fx.x + Math.cos(a) * (r * 0.35),
+              fx.y + Math.sin(a) * (r * 0.35),
+              fx.x + Math.cos(a) * (r * 0.95),
+              fx.y + Math.sin(a) * (r * 0.95),
+            )
           }
         } else if (fx.kind === 'WALL_PULSE') {
           const r = fx.r + (1 - k) * 80
-          this.fx.lineStyle(4, player, 0.14 * k)
-          this.fx.strokeCircle(fx.x, fx.y, r)
-          this.fx.lineStyle(3, special, 0.12 * k)
-          this.fx.strokeCircle(fx.x, fx.y, r * 0.92)
+          this.gfx.lineStyle(1.5, special, 0.55 * k)
+          this.gfx.strokeCircle(fx.x, fx.y, r)
 
-          // Hex pulse overlay (reads more "tech barrier").
+          // Hex pulse overlay.
           const sides = 6
           const a0 = fx.id * 0.2 + (1 - k) * 0.6
           let px = fx.x + Math.cos(a0) * r
           let py = fx.y + Math.sin(a0) * r
-          this.fx.lineStyle(3, player, 0.08 * k)
+          this.gfx.lineStyle(1, special, 0.3 * k)
           for (let i = 1; i <= sides; i++) {
             const a = a0 + (i * Math.PI * 2) / sides
             const x = fx.x + Math.cos(a) * r
             const y = fx.y + Math.sin(a) * r
-            this.fx.lineBetween(px, py, x, y)
+            this.gfx.lineBetween(px, py, x, y)
             px = x
             py = y
           }
@@ -920,7 +717,7 @@ export class GameScene extends Phaser.Scene {
       this.cardFxBursts = keep
     }
 
-    // Skill proc bursts.
+    // Skill proc bursts: thin special line work.
     if (!reduceFx && this.skillProcFx.length > 0) {
       const keep: typeof this.skillProcFx = []
       for (const fx of this.skillProcFx) {
@@ -935,118 +732,95 @@ export class GameScene extends Phaser.Scene {
         const r0 = pub.arena.baseHalfSize + 8
         const r = r0 + (1 - k) * 150
 
-        const c =
-          fx.kind === 'GUARD_BLOCK'
-            ? player
-            : fx.kind === 'AEGIS_BLOCK'
-              ? special
-              : fx.kind === 'SECOND_BREATH'
-                ? player
-                : success
-
         // Core ring pulse (universal)
-        this.fx.lineStyle(4, c, 0.16 * k)
-        this.fx.strokeCircle(baseX, baseY, r)
-        this.fx.lineStyle(3, special, 0.10 * k)
-        this.fx.strokeCircle(baseX, baseY, r * 0.76)
+        this.gfx.lineStyle(1, special, 0.5 * k)
+        this.gfx.strokeCircle(baseX, baseY, r)
+        this.gfx.lineStyle(1, special, 0.25 * k)
+        this.gfx.strokeCircle(baseX, baseY, r * 0.76)
 
         // Distinct accent patterns.
         if (fx.kind === 'GUARD_BLOCK') {
           // Cross-shield slashes
           const rr = r0 + (1 - k) * 70
-          this.fx.lineStyle(6, player, 0.11 * k)
-          this.fx.lineBetween(baseX - rr, baseY, baseX + rr, baseY)
-          this.fx.lineBetween(baseX, baseY - rr, baseX, baseY + rr)
-          this.fx.lineStyle(3, special, 0.06 * k)
-          this.fx.lineBetween(baseX - rr, baseY, baseX + rr, baseY)
-          this.fx.lineBetween(baseX, baseY - rr, baseX, baseY + rr)
+          this.gfx.lineStyle(1.5, special, 0.6 * k)
+          this.gfx.lineBetween(baseX - rr, baseY, baseX + rr, baseY)
+          this.gfx.lineBetween(baseX, baseY - rr, baseX, baseY + rr)
           if (k > 0.9) this.cameras.main.shake(55, 0.0009)
         } else if (fx.kind === 'AEGIS_BLOCK') {
           // Two arc segments around base
           const rr = r0 + 18
           const a0 = this.vTimeSec * 1.1
-          this.fx.lineStyle(6, special, 0.10 * k)
-          this.fx.beginPath()
-          this.fx.arc(baseX, baseY, rr, a0, a0 + 1.2)
-          this.fx.strokePath()
-          this.fx.beginPath()
-          this.fx.arc(baseX, baseY, rr, a0 + Math.PI, a0 + Math.PI + 1.2)
-          this.fx.strokePath()
-          this.fx.lineStyle(3, player, 0.05 * k)
-          this.fx.strokeCircle(baseX, baseY, rr)
+          this.gfx.lineStyle(1.5, special, 0.6 * k)
+          this.gfx.beginPath()
+          this.gfx.arc(baseX, baseY, rr, a0, a0 + 1.2)
+          this.gfx.strokePath()
+          this.gfx.beginPath()
+          this.gfx.arc(baseX, baseY, rr, a0 + Math.PI, a0 + Math.PI + 0.9)
+          this.gfx.strokePath()
           if (k > 0.9) this.cameras.main.shake(55, 0.0007)
         } else if (fx.kind === 'SECOND_BREATH') {
           // Spiral spokes
           const spokes = 10
           const phase = this.vTimeSec * 4.2
+          this.gfx.lineStyle(1, special, 0.45 * k)
           for (let i = 0; i < spokes; i++) {
             const a = phase + (i * Math.PI * 2) / spokes
             const rr0 = r0 + 8
             const rr1 = rr0 + (1 - k) * 80
-            const x0 = baseX + Math.cos(a) * rr0
-            const y0 = baseY + Math.sin(a) * rr0
-            const x1 = baseX + Math.cos(a + 0.35) * rr1
-            const y1 = baseY + Math.sin(a + 0.35) * rr1
-            this.fx.lineStyle(3, player, 0.07 * k)
-            this.fx.lineBetween(x0, y0, x1, y1)
+            this.gfx.lineBetween(
+              baseX + Math.cos(a) * rr0,
+              baseY + Math.sin(a) * rr0,
+              baseX + Math.cos(a + 0.35) * rr1,
+              baseY + Math.sin(a + 0.35) * rr1,
+            )
           }
-          this.fx.fillStyle(player, 0.007 * k)
-          this.fx.fillRect(0, 0, w, h)
         } else {
-          // Healing-style burst: petals
+          // Healing-style burst: petals (positive -> success)
           const petals = fx.kind === 'RECOVERY_PULSE' ? 8 : 6
           const phase = this.vTimeSec * 3.1
+          this.gfx.lineStyle(1, success, 0.45 * k)
           for (let i = 0; i < petals; i++) {
             const a = phase + (i * Math.PI * 2) / petals
             const rr0 = r0 + 10
             const rr1 = rr0 + (1 - k) * (fx.kind === 'RECOVERY_PULSE' ? 110 : 80)
-            const x0 = baseX + Math.cos(a) * rr0
-            const y0 = baseY + Math.sin(a) * rr0
-            const x1 = baseX + Math.cos(a) * rr1
-            const y1 = baseY + Math.sin(a) * rr1
-            this.fx.lineStyle(4, success, 0.08 * k)
-            this.fx.lineBetween(x0, y0, x1, y1)
-            this.fx.lineStyle(2, player, 0.04 * k)
-            this.fx.lineBetween(x0, y0, x1, y1)
+            this.gfx.lineBetween(
+              baseX + Math.cos(a) * rr0,
+              baseY + Math.sin(a) * rr0,
+              baseX + Math.cos(a) * rr1,
+              baseY + Math.sin(a) * rr1,
+            )
           }
-          this.fx.fillStyle(success, 0.008 * k)
-          this.fx.fillRect(0, 0, w, h)
         }
       }
       this.skillProcFx = keep
     }
 
-    // Muzzle flash when new projectile(s) appear.
+    // Muzzle flash: brief tick marks (<= 120 ms) on the fx layer.
     if (!reduceFx && this.vTimeSec < this.muzzleFxUntilSec) {
       const k = clamp01((this.muzzleFxUntilSec - this.vTimeSec) / 0.09)
-      const r = 10 + (1 - k) * 18
       const isCrit = this.vTimeSec < this.muzzleCritUntilSec
       const c = isCrit ? reward : player
-      const w = isCrit ? 3 : 2
-      this.fx.lineStyle(w, c, (isCrit ? 0.16 : 0.14) * k)
-      this.fx.strokeCircle(towerX, towerY, r)
-
-      if (isCrit) {
-        const k2 = clamp01((this.muzzleCritUntilSec - this.vTimeSec) / 0.12)
-        this.fx.lineStyle(2, special, 0.09 * k2)
-        this.fx.strokeCircle(towerX, towerY, r + 10 + (1 - k2) * 8)
-      }
+      const r0 = 12
+      const r1 = 12 + (1 - k) * 6
+      this.fx.lineStyle(1, c, (isCrit ? 0.9 : 0.6) * k)
+      this.fx.lineBetween(towerX - r1, towerY, towerX - r0, towerY)
+      this.fx.lineBetween(towerX + r0, towerY, towerX + r1, towerY)
+      this.fx.lineBetween(towerX, towerY - r1, towerX, towerY - r0)
+      this.fx.lineBetween(towerX, towerY + r0, towerX, towerY + r1)
     }
 
-    // Enemies
-    const drawEnemyTrails = !reduceFx && pub.enemies.length <= 260
+    // Enemies: flat filled shape + 1px darker outline (no wobble/breathing).
     for (const e of pub.enemies) {
       const prevAlive = this.prevEnemyAlive.get(e.id) ?? false
       const prevHP = this.prevEnemyHP.get(e.id)
 
-      const prevPos = this.prevEnemyPos.get(e.id)
       this.prevEnemyPos.set(e.id, { x: e.x, y: e.y })
 
       // Detect damage and transitions.
       if (e.alive) {
         if (typeof prevHP === 'number' && e.hp < prevHP - 1e-9) {
           // Soft hit feedback (impact FX may overwrite with stronger crit-aware flash).
-          this.setEnemyHitFx(e.id, reduceFx ? 0.08 : 0.12, false)
+          this.setEnemyHitFx(e.id, 0.12, false)
         }
       } else {
         if (prevAlive) {
@@ -1061,18 +835,15 @@ export class GameScene extends Phaser.Scene {
       if (!e.alive) continue
 
       const baseColor = Phaser.Display.Color.HexStringToColor(e.color).color
-      const wobble = reduceFx ? 0 : 0.6 * Math.sin(this.vTimeSec * 2.6 + e.id * 0.7)
-      let r = 7 + wobble * 0.5
+      const outlineColor = darkenColor(baseColor, 0.55)
+      let r = 7
 
-      // Hit "pulse/squash" illusion: brief overshoot in size + ellipse squash.
-      // This sells impact without changing sim state.
+      // Small hit pop (brief overshoot in size).
       const hit = !reduceFx ? this.enemyHitFx.get(e.id) : undefined
       let hitPulse = 0
       let hitCrit = false
       if (hit && hit.untilSec > this.vTimeSec) {
-        const dur = hit.crit ? 0.22 : 0.16
-        const t = clamp01(1 - (hit.untilSec - this.vTimeSec) / dur) // 0..1
-        // Damped overshoot curve: fast pop then settle.
+        const t = clamp01(1 - (hit.untilSec - this.vTimeSec) / 0.12) // 0..1
         const pop = Math.sin(Math.min(1, t) * Math.PI)
         hitPulse = pop * pop
         hitCrit = hit.crit
@@ -1080,71 +851,44 @@ export class GameScene extends Phaser.Scene {
         r = r * (1 + amp * hitPulse)
       }
 
-      // Motion trail to make enemies feel faster/more "alive".
-      if (drawEnemyTrails && prevPos && prevAlive) {
-        const dx = e.x - prevPos.x
-        const dy = e.y - prevPos.y
-        const dist = Math.hypot(dx, dy)
-        const a = clamp01(dist / 10)
-        this.fx.lineStyle(3, baseColor, 0.05 * a)
-        this.fx.lineBetween(prevPos.x, prevPos.y, e.x, e.y)
-        this.fx.fillStyle(baseColor, 0.035 * a)
-        this.fx.fillCircle(e.x, e.y, r + 4)
-      }
+      this.gfx.fillStyle(baseColor, 1)
+      this.gfx.lineStyle(1, outlineColor, 1)
 
-      this.gfx.fillStyle(baseColor, 0.95)
       const sides = this.enemySides.get(e.typeId) ?? 0
       if (sides >= 3) {
-        this.drawRegularPolygon(e.x, e.y, r * (sides === 3 ? 1.35 : 1.15), sides, sides === 4 ? 0 : -Math.PI / 2)
+        const rr = r * (sides === 3 ? 1.35 : 1.15)
+        const rot = sides === 4 ? 0 : -Math.PI / 2
+        this.drawRegularPolygon(e.x, e.y, rr, sides, rot, true)
+        this.drawRegularPolygon(e.x, e.y, rr, sides, rot, false)
       } else if (!reduceFx && hitPulse > 0.0001) {
         const squash = hitCrit ? 0.22 : 0.16
         const sx = 1 + squash * hitPulse
         const sy = 1 - 0.5 * squash * hitPulse
         this.gfx.fillEllipse(e.x, e.y, r * 2 * sx, r * 2 * sy)
+        this.gfx.strokeEllipse(e.x, e.y, r * 2 * sx, r * 2 * sy)
       } else {
         this.gfx.fillCircle(e.x, e.y, r)
+        this.gfx.strokeCircle(e.x, e.y, r)
       }
 
-      if (!reduceFx) {
-        this.fx.lineStyle(2, baseColor, 0.08)
-        this.fx.strokeCircle(e.x, e.y, r + 3.5)
-      }
-
+      // Brief hit flash (<= 120 ms) on the fx layer.
       if (!reduceFx && hit && hit.untilSec > this.vTimeSec) {
-        const dur = hit.crit ? 0.22 : 0.16
-        const k = clamp01((hit.untilSec - this.vTimeSec) / dur)
-        const hc = hit.crit ? reward : player
-        this.fx.lineStyle(hit.crit ? 3 : 2, hc, 0.17 * k)
-        this.fx.strokeCircle(e.x, e.y, r + 5 + (1 - k) * (hit.crit ? 9 : 6))
-        this.fx.lineStyle(2, special, 0.06 * k)
-        this.fx.strokeCircle(e.x, e.y, r + 2 + (1 - k) * (hit.crit ? 6 : 4))
-
-        // Extra hit sparks around the enemy.
-        const rays = hit.crit ? 6 : 4
-        const baseLen = hit.crit ? 16 : 12
-        const phase = (e.id % 19) * 0.41
-        for (let i = 0; i < rays; i++) {
-          const a = phase + this.vTimeSec * (hit.crit ? 5.0 : 4.2) + (i / rays) * Math.PI * 2
-          const len = baseLen * (0.7 + 0.3 * Math.sin(phase + i * 1.9))
-          const x0 = e.x + Math.cos(a) * (r + 2)
-          const y0 = e.y + Math.sin(a) * (r + 2)
-          const x1 = x0 + Math.cos(a) * len * k
-          const y1 = y0 + Math.sin(a) * len * k
-          this.fx.lineStyle(hit.crit ? 3 : 2, hc, (hit.crit ? 0.12 : 0.10) * k)
-          this.fx.lineBetween(x0, y0, x1, y1)
-          this.fx.lineStyle(2, special, 0.045 * k)
-          this.fx.lineBetween(x0, y0, x1, y1)
-        }
+        const k = clamp01((hit.untilSec - this.vTimeSec) / 0.12)
+        const hc = hit.crit ? reward : text
+        this.fx.lineStyle(1, hc, (hit.crit ? 0.8 : 0.5) * k)
+        this.fx.strokeCircle(e.x, e.y, r + 3)
       }
 
-      // HP bar
+      // HP bar (flat, 1px border)
       const hpPct = Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHP)))
-      const x0 = e.x - 10
-      const y0 = e.y - 14
-      this.gfx.fillStyle(bg, 0.7)
-      this.gfx.fillRect(x0, y0, 20, 4)
-      this.gfx.fillStyle(success, 0.9)
-      this.gfx.fillRect(x0, y0, 20 * hpPct, 4)
+      const ex0 = e.x - 10
+      const ey0 = e.y - 14
+      this.gfx.fillStyle(bg, 0.85)
+      this.gfx.fillRect(ex0, ey0, 20, 3)
+      this.gfx.fillStyle(text, 0.55)
+      this.gfx.fillRect(ex0, ey0, 20 * hpPct, 3)
+      this.gfx.lineStyle(1, text, 0.15)
+      this.gfx.strokeRect(ex0, ey0, 20, 3)
     }
 
     // Cleanup hit markers.
@@ -1162,7 +906,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // Death/escape bursts.
+    // Death/escape bursts: flat 1px/1.5px line work.
     if (!reduceFx && this.enemyDeathFx.length > 0) {
       const keep: typeof this.enemyDeathFx = []
       for (const fx of this.enemyDeathFx) {
@@ -1173,27 +917,19 @@ export class GameScene extends Phaser.Scene {
         const k = clamp01(1 - age / 0.35)
         const r = 10 + age * 70
         const primary = fx.kind === 'kill' ? player : danger
-        const accent = fx.kind === 'kill' ? reward : special
+        const accent = fx.kind === 'kill' ? reward : danger
 
-        // Multi-ring bloom.
-        this.fx.lineStyle(3, primary, 0.16 * k)
-        this.fx.strokeCircle(fx.x, fx.y, r)
-        this.fx.lineStyle(2, accent, 0.085 * k)
-        this.fx.strokeCircle(fx.x, fx.y, r * 0.78)
-        this.fx.lineStyle(2, primary, 0.06 * k)
-        this.fx.strokeCircle(fx.x, fx.y, r * 1.08)
-
-        // Inner glow + dark core for contrast.
-        this.fx.fillStyle(primary, (fx.kind === 'kill' ? 0.020 : 0.030) * k)
-        this.fx.fillCircle(fx.x, fx.y, r * 0.58)
-        this.fx.fillStyle(0x000000, 0.030 * k)
-        this.fx.fillCircle(fx.x, fx.y, r * 0.24)
+        this.gfx.lineStyle(1.5, primary, 0.55 * k)
+        this.gfx.strokeCircle(fx.x, fx.y, r)
+        this.gfx.lineStyle(1, accent, 0.4 * k)
+        this.gfx.strokeCircle(fx.x, fx.y, r * 0.7)
 
         // Shard rays.
         const rays = fx.kind === 'kill' ? 7 : 10
-        const baseLen = fx.kind === 'kill' ? 24 : 30
+        const baseLen = fx.kind === 'kill' ? 20 : 26
         const phase = (Math.floor(fx.x * 0.7 + fx.y * 0.9) % 29) * 0.31
         const spin = (fx.kind === 'kill' ? 1 : -1) * age * 8.0
+        this.gfx.lineStyle(1, primary, 0.45 * k)
         for (let i = 0; i < rays; i++) {
           const a = phase + spin + (i / rays) * Math.PI * 2
           const len = baseLen * (0.65 + 0.35 * Math.sin(phase + i * 2.0))
@@ -1201,40 +937,14 @@ export class GameScene extends Phaser.Scene {
           const y0 = fx.y + Math.sin(a) * (6 + (1 - k) * 3)
           const x1 = x0 + Math.cos(a) * len * k
           const y1 = y0 + Math.sin(a) * len * k
-          this.fx.lineStyle(3, primary, 0.10 * k)
-          this.fx.lineBetween(x0, y0, x1, y1)
-          this.fx.lineStyle(2, accent, 0.05 * k)
-          this.fx.lineBetween(x0, y0, x1, y1)
-        }
-
-        // Escape swirl: a couple of spiral arcs to make escapes feel different.
-        if (fx.kind === 'escape') {
-          const turns = 2
-          const steps = 14
-          const swirlR0 = 6
-          const swirlR1 = 56
-          for (let t = 0; t < turns; t++) {
-            const ph = phase + t * 1.3
-            this.fx.lineStyle(2, danger, 0.06 * k)
-            this.fx.beginPath()
-            for (let i = 0; i <= steps; i++) {
-              const u = i / steps
-              const a = ph + u * Math.PI * 2 * 0.9 + age * 5.2
-              const rr = swirlR0 + (swirlR1 - swirlR0) * u
-              const x = fx.x + Math.cos(a) * rr
-              const y = fx.y + Math.sin(a) * rr
-              if (i === 0) this.fx.moveTo(x, y)
-              else this.fx.lineTo(x, y)
-            }
-            this.fx.strokePath()
-          }
+          this.gfx.lineBetween(x0, y0, x1, y1)
         }
       }
       this.enemyDeathFx = keep
     }
   }
 
-  private drawRegularPolygon(cx: number, cy: number, radius: number, sides: number, rotationRad = 0) {
+  private drawRegularPolygon(cx: number, cy: number, radius: number, sides: number, rotationRad = 0, fill = true) {
     const n = Math.max(3, Math.floor(sides))
 
     this.gfx.beginPath()
@@ -1246,72 +956,42 @@ export class GameScene extends Phaser.Scene {
       else this.gfx.lineTo(x, y)
     }
     this.gfx.closePath()
-    this.gfx.fillPath()
+    if (fill) this.gfx.fillPath()
+    else this.gfx.strokePath()
   }
 
-  private drawTower(args: {
-    x: number
-    y: number
-    t: number
-    reduceFx: boolean
-    player: number
-    special: number
-    reward: number
-    text: number
-  }) {
-    const { x, y, t, reduceFx, player, special, reward, text } = args
-
-    // Base body (pentagon) with a darker cut-out core for depth.
-    this.gfx.fillStyle(player, 0.92)
-    this.drawRegularPolygon(x, y, 11, 5, -Math.PI / 2)
-
-    this.gfx.fillStyle(0x000000, 0.22)
-    this.drawRegularPolygon(x, y + 0.6, 7.5, 5, -Math.PI / 2)
-
-    // Outline + inner core.
-    this.gfx.lineStyle(2, text, 0.12)
-    this.gfx.strokeCircle(x, y, 8.5)
-    this.gfx.fillStyle(text, 0.35)
-    this.gfx.fillCircle(x, y, 4.2)
-
-    if (reduceFx) return
-
-    // Energy fins (animated subtle rotation).
-    const rot = t * 1.15
-    this.fx.lineStyle(3, special, 0.14)
-    for (let i = 0; i < 3; i++) {
-      const a = rot + (i / 3) * Math.PI * 2
-      const x0 = x + Math.cos(a) * 7
-      const y0 = y + Math.sin(a) * 7
-      const x1 = x + Math.cos(a) * 15
-      const y1 = y + Math.sin(a) * 15
-      this.fx.lineBetween(x0, y0, x1, y1)
+  private drawDashedCircle(cx: number, cy: number, r: number, alpha: number, color: number) {
+    if (r <= 0) return
+    const n = Math.max(16, Math.min(96, Math.round((Math.PI * 2 * r) / 14)))
+    const step = (Math.PI * 2) / n
+    const dash = step * 0.55
+    this.gfx.lineStyle(1, color, alpha)
+    for (let i = 0; i < n; i++) {
+      const a0 = i * step
+      const a1 = a0 + dash
+      this.gfx.lineBetween(
+        cx + Math.cos(a0) * r,
+        cy + Math.sin(a0) * r,
+        cx + Math.cos(a1) * r,
+        cy + Math.sin(a1) * r,
+      )
     }
-
-    // Outer glow ring.
-    const glowR = 14 + 1.5 * (0.5 + 0.5 * Math.sin(t * 2.0 + 0.4))
-    this.fx.lineStyle(2, player, 0.16)
-    this.fx.strokeCircle(x, y, glowR)
-
-    // Extra glow on recent shots.
-    if (t < this.towerPulseUntilSec) {
-      const k = clamp01((this.towerPulseUntilSec - t) / 0.18)
-      this.fx.lineStyle(2, reward, 0.14 * k)
-      this.fx.strokeCircle(x, y, glowR + 7 + (1 - k) * 10)
-      this.fx.fillStyle(reward, 0.022 * k)
-      this.fx.fillCircle(x, y, glowR + 6)
-    }
-
-    // Orbiting accent dot.
-    const oa = t * 2.6
-    const ox = x + Math.cos(oa) * 12.5
-    const oy = y + Math.sin(oa) * 12.5
-    this.fx.fillStyle(special, 0.26)
-    this.fx.fillCircle(ox, oy, 3.2)
-    this.fx.fillStyle(special, 0.08)
-    this.fx.fillCircle(ox, oy, 7.0)
   }
 
+  private drawTower(args: { x: number; y: number; player: number; bg: number }) {
+    const { x, y, player, bg } = args
+
+    // Flat pentagon body + 1px darker outline + small center dot.
+    this.gfx.fillStyle(player, 1)
+    this.drawRegularPolygon(x, y, 11, 5, -Math.PI / 2, true)
+    this.gfx.lineStyle(1, darkenColor(player, 0.55), 1)
+    this.drawRegularPolygon(x, y, 11, 5, -Math.PI / 2, false)
+    this.gfx.fillStyle(bg, 1)
+    this.gfx.fillCircle(x, y, 2.5)
+  }
+
+
+    // __APPEND__
 
   private setEnemyHitFx(enemyId: number, durSec: number, crit: boolean) {
     const id = Math.max(1, Math.floor(enemyId))
@@ -1332,6 +1012,13 @@ export class GameScene extends Phaser.Scene {
 function clamp01(x: number): number {
   if (!Number.isFinite(x)) return 1
   return Math.max(0, Math.min(1, x))
+}
+
+function darkenColor(color: number, factor: number): number {
+  const r = Math.round(((color >> 16) & 0xff) * factor)
+  const g = Math.round(((color >> 8) & 0xff) * factor)
+  const b = Math.round((color & 0xff) * factor)
+  return (r << 16) | (g << 8) | b
 }
 
 function hexTo0x(hex: string): number {

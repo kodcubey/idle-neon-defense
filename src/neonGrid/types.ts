@@ -115,7 +115,7 @@ export type GameConfig = {
       // Primary text color.
       text: string
     }
-    tipsTR: string[]
+    tips: string[]
   }
 
   sim: {

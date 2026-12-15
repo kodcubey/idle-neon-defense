@@ -4,20 +4,20 @@ export const defaultConfig: GameConfig = {
   version: 1,
   ui: {
     palette: {
-      bg: '#070812',
-      panelRGBA: 'rgba(14,18,38,0.72)',
-      player: '#22D3EE',
-      special: '#A78BFA',
-      reward: '#FBBF24',
-      success: '#4ADE80',
-      danger: '#FF3B4E',
-      text: '#EAF0FF',
+      bg: '#0F1215',
+      panelRGBA: 'rgba(23,27,32,0.96)',
+      player: '#BFD7EA',
+      special: '#5FA8A0',
+      reward: '#E8A33D',
+      success: '#6FAE75',
+      danger: '#E0584B',
+      text: '#E4E1D8',
     },
-    tipsTR: [
-      'No randomness: the same inputs produce the same outputs.',
-      'Wave duration is fixed; your success is determined by Kill Ratio.',
-      'The penalty affects rewards/damage, not time.',
-      'Lowering quality limits enemy count on mobile.',
+    tips: [
+      'Same inputs always give the same result.',
+      'Wave length is fixed. Kill Ratio sets the reward.',
+      'The penalty lowers rewards and raises escape damage. It never changes time.',
+      'Lower quality settings reduce enemy count on mobile.',
     ],
   },
 
@@ -189,12 +189,12 @@ export const defaultConfig: GameConfig = {
 
   enemies: {
     types: [
-      { id: 'V1', nameTR: 'Vector', color: '#FF6B5E', sides: 0, hpMult: 1.0, armorMult: 1.0, baseSpeed: 58 },
-      { id: 'PR', nameTR: 'Prism', color: '#FF8A2B', sides: 4, hpMult: 1.25, armorMult: 1.1, baseSpeed: 52 },
-      { id: 'IO', nameTR: 'Ion', color: '#FF5FA8', sides: 3, hpMult: 0.85, armorMult: 0.9, baseSpeed: 68 },
-      { id: 'NX', nameTR: 'Nexus', color: '#FFB5A0', sides: 6, hpMult: 1.6, armorMult: 1.25, baseSpeed: 46 },
-      { id: 'CR', nameTR: 'Chrome', color: '#B8C0D0', sides: 8, hpMult: 1.05, armorMult: 1.55, baseSpeed: 50 },
-      { id: 'PH', nameTR: 'Phase', color: '#D6336C', sides: 5, hpMult: 0.95, armorMult: 0.85, baseSpeed: 74 },
+      { id: 'V1', nameTR: 'Vector', color: '#D9604C', sides: 0, hpMult: 1.0, armorMult: 1.0, baseSpeed: 58 },
+      { id: 'PR', nameTR: 'Prism', color: '#C9707F', sides: 4, hpMult: 1.25, armorMult: 1.1, baseSpeed: 52 },
+      { id: 'IO', nameTR: 'Ion', color: '#B4568C', sides: 3, hpMult: 0.85, armorMult: 0.9, baseSpeed: 68 },
+      { id: 'NX', nameTR: 'Nexus', color: '#E3B7A6', sides: 6, hpMult: 1.6, armorMult: 1.25, baseSpeed: 46 },
+      { id: 'CR', nameTR: 'Chrome', color: '#9AA3AE', sides: 8, hpMult: 1.05, armorMult: 1.55, baseSpeed: 50 },
+      { id: 'PH', nameTR: 'Phase', color: '#C2476A', sides: 5, hpMult: 0.95, armorMult: 0.85, baseSpeed: 74 },
     ],
   },
 
