@@ -13,7 +13,8 @@ export function upgradeCost(key: UpgradeKey, level: number, cfg: GameConfig): nu
   const L = Math.max(1, Math.floor(level))
   const multRaw = cfg.tower.upgrades.costMult?.[key]
   const mult = typeof multRaw === 'number' && Number.isFinite(multRaw) ? Math.max(0, multRaw) : 1
-  return mult * cfg.economy.upgradeCostBase * Math.pow(cfg.economy.upgradeCostGrowth, L - 1)
+  const g = key === 'multiShot' ? (cfg.economy.multiShotCostGrowth ?? cfg.economy.upgradeCostGrowth) : cfg.economy.upgradeCostGrowth
+  return mult * cfg.economy.upgradeCostBase * Math.pow(g, L - 1)
 }
 
 // Cost for buying the *next* permanent level when current permanent level is `level`.
@@ -22,7 +23,8 @@ export function metaUpgradeCostPoints(key: UpgradeKey, level: number, cfg: GameC
   const L = Math.max(1, Math.floor(level))
   const multRaw = cfg.tower.upgrades.costMult?.[key]
   const mult = typeof multRaw === 'number' && Number.isFinite(multRaw) ? Math.max(0, multRaw) : 1
-  const raw = mult * cfg.economy.metaUpgradeCostBasePoints * Math.pow(cfg.economy.metaUpgradeCostGrowth, L - 1)
+  const mg = key === 'multiShot' ? (cfg.economy.multiShotMetaGrowth ?? cfg.economy.metaUpgradeCostGrowth) : cfg.economy.metaUpgradeCostGrowth
+  const raw = mult * cfg.economy.metaUpgradeCostBasePoints * Math.pow(mg, L - 1)
   return Math.max(1, Math.ceil(raw))
 }
 

@@ -12,6 +12,7 @@ import {
   sanitizeLabState,
   type LabKey,
 } from '../labs/labs'
+import { isUnlocked } from './unlocks'
 
 export function applyTowerUpgrade(args: {
   state: GameState
@@ -20,6 +21,8 @@ export function applyTowerUpgrade(args: {
   amount: 1 | 10 | 'max'
 }): { ok: boolean; state: GameState } {
   const { cfg, key } = args
+  // Progressive unlocks: a locked track cannot be upgraded.
+  if (!isUnlocked(args.state, { kind: 'track', key })) return { ok: false, state: args.state }
   const state: GameState = structuredClone(args.state)
 
   const skills = aggregateSkillPassives(state)
@@ -57,6 +60,8 @@ export function applyTowerMetaUpgrade(args: {
   amount: 1 | 10 | 'max'
 }): { ok: boolean; state: GameState } {
   const { cfg, key } = args
+  // Progressive unlocks: a locked track cannot be upgraded (meta or in-run).
+  if (!isUnlocked(args.state, { kind: 'track', key })) return { ok: false, state: args.state }
   const state: GameState = structuredClone(args.state)
 
   if (!state.towerMetaUpgrades || typeof state.towerMetaUpgrades !== 'object') return { ok: false, state: args.state }
@@ -258,6 +263,7 @@ export function finalizeLab(args: { state: GameState; nowUTC: number }): { state
 
 export function startLabResearch(args: { state: GameState; cfg: GameConfig; key: TowerUpgradeKey; nowUTC: number }): { ok: boolean; state: GameState; reason?: string } {
   void args.cfg
+  if (!isUnlocked(args.state, { kind: 'feature', id: 'labs' })) return { ok: false, state: args.state, reason: 'Lab is locked.' }
   const state: GameState = structuredClone(args.state)
   ;(state as any).lab = sanitizeLabState((state as any).lab)
   state.lab = finalizeResearchIfComplete(state.lab, args.nowUTC)
@@ -285,10 +291,12 @@ export function startLabResearch(args: { state: GameState; cfg: GameConfig; key:
 export function boostLabResearch(args: { state: GameState; cfg: GameConfig; nowUTC: number }): { ok: boolean; state: GameState; costPoints?: number; reason?: string } {
   void args.cfg
   void args.nowUTC
+  if (!isUnlocked(args.state, { kind: 'feature', id: 'labs' })) return { ok: false, state: args.state, reason: 'Lab is locked.' }
   return { ok: false, state: args.state, reason: 'Boost is disabled.' }
 }
 
 export function tryBuySkill(args: { state: GameState; cfg: GameConfig; id: SkillId }): { ok: boolean; state: GameState; reason?: string } {
+  if (!isUnlocked(args.state, { kind: 'feature', id: 'skillTree' })) return { ok: false, state: args.state, reason: 'Skill tree is locked.' }
   const state: GameState = structuredClone(args.state)
   if (!state.skills || typeof state.skills !== 'object') state.skills = defaultSkillState() as any
 
@@ -455,8 +463,12 @@ export function equipSkillCard(args: {
     return { ok: true, state }
   }
 
+  // Progressive unlocks: the slot and the card must both be unlocked.
+  if (!isUnlocked(args.state, { kind: 'cardSlot', slot })) return { ok: false, state: args.state }
+
   const id = args.id
   if (!isSkillCardId(id)) return { ok: false, state: args.state }
+  if (!isUnlocked(args.state, { kind: 'card', id })) return { ok: false, state: args.state }
 
   // A card can only be equipped in one slot at a time.
   for (const s of [1, 2, 3] as const) {

@@ -3,6 +3,10 @@ import type { GameConfig, GameState } from '../../types'
 import { SimEngine, type SimCallbacks, type SimPublic } from '../../sim/SimEngine'
 import { calcBaseHPMax } from '../../sim/actions'
 
+// Away longer than this: app.ts grants offline progress, so the sim must not also
+// catch up the hidden time (no double reward).
+const AWAY_OFFLINE_SKIP_CATCHUP_SEC = 300
+
 export class GameScene extends Phaser.Scene {
   private cfg!: GameConfig
   private engine!: SimEngine
@@ -15,6 +19,7 @@ export class GameScene extends Phaser.Scene {
 
   private gfx!: Phaser.GameObjects.Graphics
   private fx!: Phaser.GameObjects.Graphics
+  private bossNameText!: Phaser.GameObjects.Text
 
   private vTimeSec = 0
 
@@ -26,7 +31,7 @@ export class GameScene extends Phaser.Scene {
   private enemyHitFx = new Map<number, { untilSec: number; crit: boolean }>()
   private prevEnemyPos = new Map<number, { x: number; y: number }>()
 
-  private enemyDeathFx: Array<{ x: number; y: number; t0: number; kind: 'kill' | 'escape' }> = []
+  private enemyDeathFx: Array<{ x: number; y: number; t0: number; kind: 'kill' | 'escape'; scale?: number }> = []
 
   private prevProjectilePos = new Map<number, { x: number; y: number }>()
   private prevProjectileAlive = new Map<number, boolean>()
@@ -77,6 +82,17 @@ export class GameScene extends Phaser.Scene {
     this.gfx = this.add.graphics()
     this.fx = this.add.graphics()
 
+    // Boss name label (small uppercase monospace). Hidden unless a boss is alive.
+    this.bossNameText = this.add
+      .text(0, 0, '', {
+        fontFamily: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        fontSize: '10px',
+        color: this.cfg.ui.palette.text,
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(10)
+      .setVisible(false)
+
     this.engine = new SimEngine({
       initialState: bridge.initialState,
       config: this.cfg,
@@ -111,6 +127,10 @@ export class GameScene extends Phaser.Scene {
       if (this.hiddenAtUTC === null) return
       const elapsedSec = Math.max(0, (Date.now() - this.hiddenAtUTC) / 1000)
       this.hiddenAtUTC = null
+
+      // Long away time is handled as offline progress (app.ts). Skip the
+      // accumulator catch-up so the player does not get both.
+      if (elapsedSec > AWAY_OFFLINE_SKIP_CATCHUP_SEC) return
 
       // Only catch up when gameplay is actually running.
       // If the user paused (menu / wave complete), keep it paused.
@@ -174,6 +194,24 @@ export class GameScene extends Phaser.Scene {
     this.accumulator = Math.min(this.accumulator, 30)
 
     const pub = this.engine.getPublic()
+    const reduceFx = !!pub.state.settings.reduceEffects
+
+    // Skill card FX events are drained ONCE per frame: the sim buffer may hold
+    // events from several ticks (FPS < 60), so nothing is lost. With reduced
+    // effects on, the events are still drained and then discarded.
+    const fxEvents = this.engine.drainCardFx()
+    if (!reduceFx && fxEvents.length > 0) {
+      for (const fx of fxEvents) {
+        if (this.seenCardFxIds.has(fx.id)) continue
+        this.seenCardFxIds.add(fx.id)
+        this.cardFxBursts.push({ fx, t0: this.vTimeSec })
+      }
+      if (this.seenCardFxIds.size > 2000) {
+        // Keep memory bounded.
+        this.seenCardFxIds = new Set<number>(Array.from(this.seenCardFxIds).slice(-700))
+      }
+    }
+
     this.onSimPublic(pub)
     this.render(pub)
 
@@ -236,6 +274,9 @@ export class GameScene extends Phaser.Scene {
 
     this.gfx.clear()
     this.fx.clear()
+
+    // Boss name text is hidden unless an alive boss redraws it below.
+    this.bossNameText.setVisible(false)
 
     // Maintain compact effect buffers to keep perf stable.
     if (this.enemyDeathFx.length > 64) this.enemyDeathFx = this.enemyDeathFx.slice(-64)
@@ -417,19 +458,6 @@ export class GameScene extends Phaser.Scene {
         this.skillProcFx.push({ kind: proc, t0: this.vTimeSec })
       }
       this.prevLastProc = proc
-    }
-
-    // Ingest sim-emitted card FX events (one-shot). We buffer them to animate.
-    if (!reduceFx && pub.cardFx && pub.cardFx.length > 0) {
-      for (const fx of pub.cardFx) {
-        if (this.seenCardFxIds.has(fx.id)) continue
-        this.seenCardFxIds.add(fx.id)
-        this.cardFxBursts.push({ fx, t0: this.vTimeSec })
-      }
-      if (this.seenCardFxIds.size > 2000) {
-        // Keep memory bounded.
-        this.seenCardFxIds = new Set<number>(Array.from(this.seenCardFxIds).slice(-700))
-      }
     }
 
     // Base HP bar (flat, 1px border).
@@ -825,7 +853,13 @@ export class GameScene extends Phaser.Scene {
       } else {
         if (prevAlive) {
           const kind: 'kill' | 'escape' = e.hp <= 0 ? 'kill' : 'escape'
-          this.enemyDeathFx.push({ x: e.x, y: e.y, t0: this.vTimeSec, kind })
+          // Boss death: 3x burst + (unless reduceEffects) a 6px, 200 ms shake.
+          const scale = e.isBoss ? 3 : 1
+          this.enemyDeathFx.push({ x: e.x, y: e.y, t0: this.vTimeSec, kind, scale })
+          if (e.isBoss && kind === 'kill' && !reduceFx) {
+            const shakeIntensity = 6 / Math.max(1, Math.min(w, h))
+            this.cameras.main.shake(200, shakeIntensity)
+          }
         }
       }
 
@@ -853,6 +887,44 @@ export class GameScene extends Phaser.Scene {
 
       this.gfx.fillStyle(baseColor, 1)
       this.gfx.lineStyle(1, outlineColor, 1)
+
+      // Boss: 8-gon, flat danger fill, 2px text-color outline (no glow),
+      // always-visible 48px HP bar + name in small uppercase monospace.
+      if (e.isBoss) {
+        const bossCfg = this.cfg.enemies.boss
+        const bossR = r * bossCfg.radiusMult
+        const bossSides = Math.max(3, Math.floor(bossCfg.sides))
+        const bossRot = -Math.PI / 2
+
+        this.gfx.fillStyle(danger, 1)
+        this.gfx.lineStyle(2, text, 1)
+        this.drawRegularPolygon(e.x, e.y, bossR, bossSides, bossRot, true)
+        this.drawRegularPolygon(e.x, e.y, bossR, bossSides, bossRot, false)
+
+        // Hit flash ring (same feedback as normal enemies, boss sized).
+        if (!reduceFx && hit && hit.untilSec > this.vTimeSec) {
+          const k = clamp01((hit.untilSec - this.vTimeSec) / 0.12)
+          const hc = hit.crit ? reward : text
+          this.fx.lineStyle(1, hc, (hit.crit ? 0.8 : 0.5) * k)
+          this.fx.strokeCircle(e.x, e.y, bossR + 4)
+        }
+
+        const bossHpPct = Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHP)))
+        const bw = 48
+        const bx0 = e.x - bw / 2
+        const by0 = e.y - bossR - 14
+        this.gfx.fillStyle(bg, 0.85)
+        this.gfx.fillRect(bx0, by0, bw, 4)
+        this.gfx.fillStyle(danger, 1)
+        this.gfx.fillRect(bx0, by0, bw * bossHpPct, 4)
+        this.gfx.lineStyle(1, text, 0.35)
+        this.gfx.strokeRect(bx0, by0, bw, 4)
+
+        this.bossNameText.setVisible(true)
+        this.bossNameText.setText((e.bossName ?? 'BOSS').toUpperCase())
+        this.bossNameText.setPosition(e.x, by0 - 3)
+        continue
+      }
 
       const sides = this.enemySides.get(e.typeId) ?? 0
       if (sides >= 3) {
@@ -915,7 +987,8 @@ export class GameScene extends Phaser.Scene {
         keep.push(fx)
 
         const k = clamp01(1 - age / 0.35)
-        const r = 10 + age * 70
+        const sc = fx.scale ?? 1
+        const r = (10 + age * 70) * sc
         const primary = fx.kind === 'kill' ? player : danger
         const accent = fx.kind === 'kill' ? reward : danger
 
@@ -926,15 +999,15 @@ export class GameScene extends Phaser.Scene {
 
         // Shard rays.
         const rays = fx.kind === 'kill' ? 7 : 10
-        const baseLen = fx.kind === 'kill' ? 20 : 26
+        const baseLen = (fx.kind === 'kill' ? 20 : 26) * sc
         const phase = (Math.floor(fx.x * 0.7 + fx.y * 0.9) % 29) * 0.31
         const spin = (fx.kind === 'kill' ? 1 : -1) * age * 8.0
         this.gfx.lineStyle(1, primary, 0.45 * k)
         for (let i = 0; i < rays; i++) {
           const a = phase + spin + (i / rays) * Math.PI * 2
           const len = baseLen * (0.65 + 0.35 * Math.sin(phase + i * 2.0))
-          const x0 = fx.x + Math.cos(a) * (6 + (1 - k) * 3)
-          const y0 = fx.y + Math.sin(a) * (6 + (1 - k) * 3)
+          const x0 = fx.x + Math.cos(a) * (6 + (1 - k) * 3) * sc
+          const y0 = fx.y + Math.sin(a) * (6 + (1 - k) * 3) * sc
           const x1 = x0 + Math.cos(a) * len * k
           const y1 = y0 + Math.sin(a) * len * k
           this.gfx.lineBetween(x0, y0, x1, y1)

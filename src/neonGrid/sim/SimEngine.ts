@@ -1,9 +1,11 @@
-import type { GameConfig, GameState, RunSummary, SkillCardId, WaveReport, WaveSnapshot } from '../types'
+import type { GameConfig, GameSpeed, GameState, RunSummary, SkillCardId, WaveReport, WaveSnapshot } from '../types'
 import {
   aggregateModules,
   baseDmg,
+  bossName,
   calcPenaltyFactor,
   calcEnemyStats,
+  calcG,
   calcSpawnTimeSec,
   calcWaveReport,
   calcWaveSnapshot,
@@ -11,6 +13,7 @@ import {
   effectiveCritParamsCached,
   effectiveEnemySpeedMult,
   fireRate,
+  isBossWave,
   towerMultiShotCount,
   towerArmorPierceBonus,
   towerEscapeDamageMult,
@@ -51,6 +54,9 @@ export type EnemyEntity = {
   alive: boolean
   slowUntilSec?: number
   slowMult?: number
+  // Boss wave enemy (one per boss wave; not part of enemies.types).
+  isBoss?: boolean
+  bossName?: string
 }
 
 export type ProjectileEntity = {
@@ -72,11 +78,21 @@ export type SimPublic = {
   killed: number
   escaped: number
   spawnedSoFar: number
-  timeScale: 1 | 2 | 3
+  // Enemies not resolved yet (alive, not killed and not escaped).
+  enemiesRemaining: number
+  timeScale: GameSpeed
   paused: boolean
   enemies: ReadonlyArray<EnemyEntity>
   projectiles: ReadonlyArray<ProjectileEntity>
+  // Boss wave state (for UI / renderer).
+  bossActive: boolean
+  bossHpFrac: number
+  bossName?: string
+  // Kept for compatibility; getPublic() returns an empty array (events are
+  // pulled through drainCardFx() so none are lost between frames).
   cardFx?: ReadonlyArray<CardFx>
+  // Cooldowns for equipped periodic cards (HUD "Active cards" strip).
+  cardCooldowns: ReadonlyArray<{ id: SkillCardId; remainingSec: number; periodSec: number }>
   skillsRuntime?: {
     comboStacks: number
     adrenalActive: boolean
@@ -105,6 +121,8 @@ export type SimCallbacks = {
   onWaveComplete: (report: WaveReport) => void
   onStateChanged: (state: GameState) => void
   onGameOver: (runSummary: RunSummary) => void
+  // Boss wave announced at wave start (optional).
+  onBossWave?: (info: { wave: number; name: string }) => void
 }
 
 type SpawnPlan = {
@@ -119,6 +137,8 @@ type SpawnPlan = {
   y: number
   vx: number
   vy: number
+  isBoss?: boolean
+  bossName?: string
 }
 
 export class SimEngine {
@@ -135,6 +155,10 @@ export class SimEngine {
   private spawnedSoFar = 0
   private escapeDamageAppliedThisWave = 0
 
+  // Boss wave runtime (reset per wave).
+  private bossKilled = false
+  private bossEscaped = false
+
   private nextEnemyId = 1
   private nextProjectileId = 1
   private spawnPlan: SpawnPlan[] = []
@@ -144,7 +168,7 @@ export class SimEngine {
   private projectiles: ProjectileEntity[] = []
 
   private paused = false
-  private timeScale: 1 | 2 | 3 = 2
+  private timeScale: GameSpeed = 1
   private awaitingNextWave = false
 
   private modsCache: ReturnType<typeof aggregateModules> | null = null
@@ -207,6 +231,15 @@ export class SimEngine {
 
     // Ensure wave-start skills apply on the initial wave.
     this.onWaveStart(false)
+
+    // Announce the boss wave for the initial wave too.
+    this.notifyBossWaveIfAny()
+  }
+
+  private notifyBossWaveIfAny() {
+    if (!this.cb.onBossWave) return
+    if (!isBossWave(this._state.wave, this.cfg)) return
+    this.cb.onBossWave({ wave: Math.floor(this._state.wave), name: bossName(this._state.wave, this.cfg) })
   }
 
   private onWaveStart(decrementWaveCooldowns: boolean) {
@@ -286,6 +319,15 @@ export class SimEngine {
     const guardRank = getSkillRank(this._state, 'DF_GUARD_STEP')
     const procAlive = typeof this.lastProcUntilSec === 'number' ? this.waveTimeSec <= this.lastProcUntilSec : false
 
+    // Boss wave state (single boss per boss wave).
+    const bossEntity = this.enemies.find((e) => e.isBoss === true && e.alive)
+    const bossActiveNow = !!bossEntity
+    const bossHpFracNow = bossEntity ? clamp(bossEntity.hp / Math.max(1, bossEntity.maxHP), 0, 1) : 0
+    const bossNameNow = bossEntity?.bossName
+
+    // Enemies not resolved yet (never below 0).
+    const enemiesRemainingNow = Math.max(0, this.spawnPlan.length - this.killed - this.escaped)
+
     return {
       state: this._state,
       wave: this.snapshot,
@@ -293,11 +335,17 @@ export class SimEngine {
       killed: this.killed,
       escaped: this.escaped,
       spawnedSoFar: this.spawnedSoFar,
+      enemiesRemaining: enemiesRemainingNow,
       timeScale: this.timeScale,
       paused: this.paused,
       enemies: this.enemies,
       projectiles: this.projectiles,
-      cardFx: this.cardFx,
+      bossActive: bossActiveNow,
+      bossHpFrac: bossHpFracNow,
+      bossName: bossNameNow,
+      // Compatibility field: events are drained via drainCardFx().
+      cardFx: [],
+      cardCooldowns: this.getCardCooldowns(),
       skillsRuntime: {
         comboStacks: this.comboStacks,
         adrenalActive: this.adrenalRemainingSec > 0,
@@ -436,67 +484,115 @@ export class SimEngine {
 
     this.paused = false
     this.cb.onStateChanged(this._state)
+
+    // Announce the boss wave as soon as the wave starts.
+    this.notifyBossWaveIfAny()
   }
 
-  setTimeScale(scale: 1 | 2 | 3) {
+  setTimeScale(scale: GameSpeed) {
     this.timeScale = scale
   }
 
   tick(dtSec: number) {
     if (this.paused) return
 
-    // Clear per-tick FX events.
-    this.cardFx.length = 0
+    // NOTE: this.cardFx is NOT cleared here. The renderer may run several ticks
+    // per frame (FPS < 60) and reads the buffer once per frame, so events are
+    // queued until drainCardFx() is called.
 
-    const scaled = dtSec * this.timeScale
+    // Speed only changes how many fixed steps run; each step advances by dtSec.
+    // This keeps the outcome identical at every speed setting.
+    for (let i = 0; i < this.timeScale; i++) {
+      this.stepOnce(dtSec)
+      if (this.paused) break
+    }
 
+    this.cb.onStateChanged(this._state)
+  }
+
+  // Renderer pulls the queued card FX events; the buffer is emptied on read.
+  drainCardFx(): CardFx[] {
+    if (this.cardFx.length === 0) return []
+    const out = this.cardFx
+    this.cardFx = []
+    return out
+  }
+
+  private stepOnce(dt: number) {
     // Skill Cards cooldowns (deterministic; time-based).
-    this.lightningCooldown = Math.max(0, this.lightningCooldown - scaled)
-    this.laserTickCooldown = Math.max(0, this.laserTickCooldown - scaled)
-    this.swordTickCooldown = Math.max(0, this.swordTickCooldown - scaled)
-    this.wallPulseCooldown = Math.max(0, this.wallPulseCooldown - scaled)
-    this.freezePulseCooldown = Math.max(0, this.freezePulseCooldown - scaled)
-    this.mineCooldown = Math.max(0, this.mineCooldown - scaled)
+    this.lightningCooldown = Math.max(0, this.lightningCooldown - dt)
+    this.laserTickCooldown = Math.max(0, this.laserTickCooldown - dt)
+    this.swordTickCooldown = Math.max(0, this.swordTickCooldown - dt)
+    this.wallPulseCooldown = Math.max(0, this.wallPulseCooldown - dt)
+    this.freezePulseCooldown = Math.max(0, this.freezePulseCooldown - dt)
+    this.mineCooldown = Math.max(0, this.mineCooldown - dt)
 
     // Utility abilities (deterministic; time-based).
-    this.invulnRemainingSec = Math.max(0, this.invulnRemainingSec - scaled)
-    this.invulnCooldownRemainingSec = Math.max(0, this.invulnCooldownRemainingSec - scaled)
+    this.invulnRemainingSec = Math.max(0, this.invulnRemainingSec - dt)
+    this.invulnCooldownRemainingSec = Math.max(0, this.invulnCooldownRemainingSec - dt)
 
     // Skills runtime timers (deterministic; time-based).
-    this.adrenalRemainingSec = Math.max(0, this.adrenalRemainingSec - scaled)
-    this.tacticalRemainingSec = Math.max(0, this.tacticalRemainingSec - scaled)
-    this.guardRechargeRemainingSec = Math.max(0, this.guardRechargeRemainingSec - scaled)
+    this.adrenalRemainingSec = Math.max(0, this.adrenalRemainingSec - dt)
+    this.tacticalRemainingSec = Math.max(0, this.tacticalRemainingSec - dt)
+    this.guardRechargeRemainingSec = Math.max(0, this.guardRechargeRemainingSec - dt)
 
-    this.waveTimeSec += scaled
-    this._state.stats.totalTimeSec += scaled
+    this.waveTimeSec += dt
+    this._state.stats.totalTimeSec += dt
 
     // Defense: deterministic self-repair (regen) based on max HP.
     // Applied continuously while unpaused.
-    this.applyTowerRepair(scaled)
+    this.applyTowerRepair(dt)
 
     this.maybeTriggerEmergencyKit()
 
     this.maybeTriggerInvulnerability()
 
     this.spawnEnemiesUpToTime(this.waveTimeSec)
-    this.stepEnemies(scaled)
+    this.stepEnemies(dt)
     if (this.paused) {
-      this.cb.onStateChanged(this._state)
       return
     }
 
     // Skill Cards (deterministic) - apply non-projectile effects.
     this.stepSkillCards()
 
-    this.stepTower(scaled)
-    this.stepProjectiles(scaled)
+    this.stepTower(dt)
+    this.stepProjectiles(dt)
 
     const T = this.cfg.sim.waveDurationSec
     if (this.waveTimeSec >= T) {
-      this.finishWave()
+      // A wave ends once every enemy is resolved (killed or escaped), or at the
+      // hard cap T * waveMaxTimeMult.
+      const alive = this.enemies.some((e) => e.alive)
+      const capped = this.waveTimeSec >= T * this.cfg.sim.waveMaxTimeMult
+      if (!alive || capped) {
+        if (alive) this.resolveRemainingAsEscaped()
+        if (this.paused) return
+        this.finishWave()
+      }
     }
+  }
 
-    this.cb.onStateChanged(this._state)
+  // Resolve every still-alive enemy as escaped (wave cap reached). Escape damage
+  // is applied exactly like stepEnemies does.
+  private resolveRemainingAsEscaped() {
+    for (const e of this.enemies) {
+      if (!e.alive) continue
+
+      e.alive = false
+      this.escaped++
+      this._state.stats.totalEscapes++
+
+      if (e.isBoss) {
+        this.bossEscaped = true
+        this.applyEscapeDamageNow(this.cfg.enemies.boss.escapeDamageMult)
+      } else {
+        this.applyEscapeDamageNow(1)
+      }
+
+      // Game over ends the wave early.
+      if (this.paused) return
+    }
   }
 
   private resetWaveRuntime() {
@@ -505,6 +601,8 @@ export class SimEngine {
     this.escaped = 0
     this.spawnedSoFar = 0
     this.escapeDamageAppliedThisWave = 0
+    this.bossKilled = false
+    this.bossEscaped = false
     this.enemies = []
     this.projectiles = []
     this.spawnCursor = 0
@@ -542,7 +640,8 @@ export class SimEngine {
 
     const stabilityRank = getSkillRank(this._state, 'DF_STABILITY')
     const deficitBoostMult = clamp(1 - 0.15 * stabilityRank, 0, 1)
-    const perEscape = this.cfg.progression.escapeDamage * (1 + this.cfg.progression.deficitBoost * deficit * deficitBoostMult)
+    const waveScale = Math.pow(calcG(this._state.wave, this.cfg), this.cfg.progression.escapeGExp)
+    const perEscape = this.cfg.progression.escapeDamage * waveScale * (1 + this.cfg.progression.deficitBoost * deficit * deficitBoostMult)
     const afterFortify = perEscape * towerEscapeDamageMult(this._state, this.cfg, this.getSkillsCached())
     let dmg = Math.max(0, afterFortify * count)
 
@@ -617,16 +716,55 @@ export class SimEngine {
   private buildSpawnPlan() {
     this.spawnPlan = []
     const N = this.snapshot.spawnCount
+    const wave = this.snapshot.wave
+    const bossWave = isBossWave(wave, this.cfg)
+    const boss = this.cfg.enemies.boss
+
+    // Boss waves: the boss holds boss.hpShare of totalEHP; normal enemies split
+    // the rest. The wave's total HP pool (totalEHP) is unchanged.
+    const hpShare = bossWave ? clamp(boss.hpShare, 0, 1) : 0
+    const normalPoolEHP = this.snapshot.totalEHP * (1 - hpShare)
 
     for (let i = 1; i <= N; i++) {
-      const spawnAtSec = calcSpawnTimeSec(this.snapshot.wave, i, N, this.cfg)
-      const s = calcEnemyStats(this.snapshot.wave, i, this.snapshot.totalEHP, N, this.cfg, this.waveMods)
-
-      const spawn = this.calcSpawnPoint(this.snapshot.wave, i)
+      const spawn = this.calcSpawnPoint(wave, i)
       const dx = this.arena.center.x - spawn.x
       const dy = this.arena.center.y - spawn.y
       const dist = Math.hypot(dx, dy)
       const inv = dist <= 1e-6 ? 0 : 1 / dist
+
+      // The LAST enemy of a boss wave is the boss (spawnCount N unchanged).
+      if (bossWave && i === N) {
+        // Baseline stats of the normal enemy this slot would have been.
+        const baseline = calcEnemyStats(wave, i, normalPoolEHP, N, this.cfg, this.waveMods)
+        const hpMultRaw = this.waveMods.enemyHpMult
+        const hpMult = Number.isFinite(hpMultRaw) ? hpMultRaw : 1
+
+        const hp = Math.max(1, this.snapshot.totalEHP * hpShare * hpMult)
+        const armor = clamp(baseline.armor * boss.armorMult, 0, this.cfg.progression.armorMax)
+        const speed = Math.max(1, baseline.speed * boss.speedMult)
+        const spawnAtSec = clamp(boss.spawnAtFrac * this.cfg.sim.waveDurationSec, 0, this.cfg.sim.waveDurationSec)
+
+        this.spawnPlan.push({
+          index1: i,
+          spawnAtSec,
+          hp,
+          armor,
+          speed,
+          typeId: 'BOSS',
+          color: this.cfg.ui.palette.danger,
+          x: spawn.x,
+          y: spawn.y,
+          vx: dx * inv * speed,
+          vy: dy * inv * speed,
+          isBoss: true,
+          bossName: bossName(wave, this.cfg),
+        })
+        continue
+      }
+
+      const spawnAtSec = calcSpawnTimeSec(wave, i, N, this.cfg)
+      const s = calcEnemyStats(wave, i, normalPoolEHP, N, this.cfg, this.waveMods)
+
       const vx = dx * inv * s.speed
       const vy = dy * inv * s.speed
 
@@ -668,6 +806,8 @@ export class SimEngine {
         vy: plan.vy,
         spawnedAtSec: plan.spawnAtSec,
         alive: true,
+        isBoss: plan.isBoss === true,
+        bossName: plan.bossName,
       }
 
       this.enemies.push(enemy)
@@ -696,7 +836,13 @@ export class SimEngine {
         this._state.stats.totalEscapes++
 
         // Apply escape damage immediately (deterministic; no RNG).
-        this.applyEscapeDamageNow(1)
+        // A boss counts as one escape but hits the base much harder.
+        if (e.isBoss) {
+          this.bossEscaped = true
+          this.applyEscapeDamageNow(this.cfg.enemies.boss.escapeDamageMult)
+        } else {
+          this.applyEscapeDamageNow(1)
+        }
         if (this.paused) return
       }
     }
@@ -958,12 +1104,37 @@ export class SimEngine {
 
   private emitCardFx(fx: CardFxEvent) {
     this.cardFx.push({ id: this.nextCardFxId++, ...(fx as any) } as CardFx)
+    // Bounded buffer: if nobody drains it, drop the oldest events.
+    if (this.cardFx.length > 256) this.cardFx.splice(0, this.cardFx.length - 256)
+  }
+
+  // Cooldowns for equipped periodic cards (always-on cards are not listed).
+  private getCardCooldowns(): Array<{ id: SkillCardId; remainingSec: number; periodSec: number }> {
+    const out: Array<{ id: SkillCardId; remainingSec: number; periodSec: number }> = []
+    if (this.hasCard('SC_LIGHTNING_ARC')) {
+      out.push({ id: 'SC_LIGHTNING_ARC', remainingSec: this.lightningCooldown, periodSec: 1.35 })
+    }
+    if (this.hasCard('SC_WALL_FIELD')) {
+      out.push({ id: 'SC_WALL_FIELD', remainingSec: this.wallPulseCooldown, periodSec: 3.0 })
+    }
+    if (this.hasCard('SC_FREEZE_PULSE')) {
+      out.push({ id: 'SC_FREEZE_PULSE', remainingSec: this.freezePulseCooldown, periodSec: 4.4 })
+    }
+    if (this.hasCard('SC_MINE_GRID')) {
+      out.push({ id: 'SC_MINE_GRID', remainingSec: this.mineCooldown, periodSec: 2.35 })
+    }
+    return out
   }
 
   private applySlow(e: EnemyEntity, mult: number, durSec: number) {
     const until = this.waveTimeSec + Math.max(0, durSec)
     e.slowUntilSec = Math.max(e.slowUntilSec ?? 0, until)
-    const next = clamp(mult, 0.1, 1)
+    let next = clamp(mult, 0.1, 1)
+    if (e.isBoss) {
+      // Slow skills work at slowEffectMult strength on bosses.
+      const eff = clamp(this.cfg.enemies.boss.slowEffectMult, 0, 1)
+      next = 1 - (1 - next) * eff
+    }
     e.slowMult = typeof e.slowMult === 'number' ? Math.min(e.slowMult, next) : next
   }
 
@@ -973,6 +1144,7 @@ export class SimEngine {
       e.alive = false
       this.killed++
       this._state.stats.totalKills++
+      if (e.isBoss) this.bossKilled = true
     }
   }
 
@@ -1016,6 +1188,10 @@ export class SimEngine {
     }
 
     inRange.sort((a, b) => {
+      // Bosses are a priority target: a boss inside range is always first.
+      const ba = a.e.isBoss === true ? 1 : 0
+      const bb = b.e.isBoss === true ? 1 : 0
+      if (ba !== bb) return bb - ba
       if (b.progress !== a.progress) return b.progress - a.progress
       return a.e.id - b.e.id
     })
@@ -1109,12 +1285,38 @@ export class SimEngine {
     // Escape damage is applied instantly on each escape; keep the report consistent.
     report.baseDamageFromEscapes = this.escapeDamageAppliedThisWave
 
+    // Boss wave: bookkeeping + kill bonus. The bonus is added to the report
+    // rewards BEFORE they are granted to the state.
+    const wasBossWave = isBossWave(this._state.wave, this.cfg)
+    const bossCfg = this.cfg.enemies.boss
+    const bossKilledNow = wasBossWave && this.bossKilled
+    if (wasBossWave) {
+      report.bossWave = true
+      report.bossKilled = this.bossKilled
+      report.bossEscaped = this.bossEscaped
+      report.bossName = bossName(this._state.wave, this.cfg)
+      if (bossKilledNow) {
+        const bonusGold = report.rewardGold * bossCfg.bonusGoldMult
+        const bonusPoints = Math.floor(report.rewardPoints * bossCfg.bonusPointsMult)
+        report.bossBonusGold = bonusGold
+        report.bossBonusPoints = bonusPoints
+        report.rewardGold += bonusGold
+        report.rewardPoints += bonusPoints
+      }
+    }
+
     // Skills: wave-end XP progression.
     if (this._state.skills) {
       const levelBefore = Math.max(0, Math.floor(this._state.skills.level ?? 0))
       const { mult, gain } = calcWaveXpGain(this._state.wave, this.cfg)
       const skills = aggregateSkillPassives(this._state)
-      const finalGain = Math.max(0, Math.floor(gain * Math.max(0, skills.xpGainMult)))
+      const baseGain = Math.max(0, Math.floor(gain * Math.max(0, skills.xpGainMult)))
+      let finalGain = baseGain
+      if (bossKilledNow) {
+        const bonusXp = Math.floor(baseGain * bossCfg.bonusXpMult)
+        report.bossBonusXp = bonusXp
+        finalGain = baseGain + bonusXp
+      }
       report.xpGain = finalGain
       report.xpMultiplier = mult
       report.levelBefore = levelBefore
@@ -1160,11 +1362,16 @@ export class SimEngine {
       return
     }
 
-    this.cb.onWaveComplete(report)
-
     // Pause on wave complete; advance only when UI explicitly continues.
+    // IMPORTANT: set paused/awaitingNextWave BEFORE notifying the UI. In 'instant'
+    // auto-next mode the UI calls continueNextWave() synchronously from inside
+    // onWaveComplete; startNextWave() only advances when awaitingNextWave is
+    // already true. With the old order the callback's startNextWave() returned
+    // early and this pause then froze the game.
     this.paused = true
     this.awaitingNextWave = true
+
+    this.cb.onWaveComplete(report)
   }
 
   private createArena(viewport: { width: number; height: number }): {

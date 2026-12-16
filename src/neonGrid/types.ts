@@ -1,6 +1,12 @@
 export type NumberFormat = 'suffix' | 'scientific'
 export type QualityMode = 'low' | 'med' | 'high'
 
+// Simulation speed. Speed only changes how many fixed steps run per frame.
+export type GameSpeed = 1 | 2 | 3 | 4
+
+// Wave-complete overlay behavior.
+export type AutoNextWaveMode = 'off' | 'slow' | 'fast' | 'instant'
+
 export type Settings = {
   audioMaster: number // 0..1 (UI only; deterministic)
   audioMuted: boolean
@@ -8,6 +14,10 @@ export type Settings = {
   numberFormat: NumberFormat
   reduceEffects: boolean
   language: 'tr' | 'en'
+  // Remembered last chosen speed (default 1).
+  gameSpeed: GameSpeed
+  // Auto next wave behavior (default 'fast').
+  autoNextWave: AutoNextWaveMode
 }
 
 export type ModuleCategory = 'OFFENSE' | 'DEFENSE' | 'UTILITY'
@@ -94,6 +104,28 @@ export type EnemyTypeDef = {
   baseSpeed: number
 }
 
+// Boss wave definition (one boss every progression.bossEvery waves).
+// The boss is NOT part of enemies.types.
+export type EnemyBossDef = {
+  // Fraction of the wave's totalEHP that the boss holds.
+  hpShare: number
+  // Spawn time as a fraction of waveDurationSec.
+  spawnAtFrac: number
+  speedMult: number
+  armorMult: number
+  // Escape damage multiplier when the boss reaches the base.
+  escapeDamageMult: number
+  // Slow skills work at this fraction of their strength on bosses.
+  slowEffectMult: number
+  // Extra reward as a fraction of the wave's reward when the boss is killed.
+  bonusGoldMult: number
+  bonusPointsMult: number
+  bonusXpMult: number
+  radiusMult: number
+  sides: number
+  names: string[]
+}
+
 export type GameConfig = {
   version: number
   ui: {
@@ -121,12 +153,20 @@ export type GameConfig = {
   sim: {
     tickHz: number
     waveDurationSec: number
-    timeScales: ReadonlyArray<1 | 2 | 3>
-    autoOverlayCloseSec: number
+    // Hard cap for waves that outlive waveDurationSec: T * waveMaxTimeMult.
+    waveMaxTimeMult: number
+    timeScales: ReadonlyArray<GameSpeed>
+    // Wave-complete countdown delays (seconds) per auto-next mode.
+    autoNextDelaysSec: { slow: number; fast: number; instant: number }
   }
 
   progression: {
     clearFactorRho: number
+
+    // Reference enemy HP pool at wave 1, independent of player DPS.
+    ehp0: number
+    // Exponent: escape damage grows with G(wave)^escapeGExp.
+    escapeGExp: number
 
     // DPS model
     d0: number
@@ -143,6 +183,9 @@ export type GameConfig = {
     c: number
     earlyEnd: number
     midEnd: number
+
+    // Boss waves: every Nth wave contains one boss.
+    bossEvery: number
 
     // Spawn
     nMin: number
@@ -196,6 +239,15 @@ export type GameConfig = {
     offlineFactor: number
     offlineKillK0: number
     offlineKillK1: number
+    // Fraction of active income earned while away (0..1).
+    offlineEfficiency: number
+    // Hard cap on counted away time, in hours.
+    offlineMaxHours: number
+    // Minimum away time (seconds) before any offline reward is granted.
+    offlineMinAwaySec: number
+    // Real waves last about this multiple of waveDurationSec (enemies must be
+    // resolved), so offline income converts time into waves with the same factor.
+    offlineWaveLengthMult: number
 
     // Skills (XP progression)
     skills?: {
@@ -246,6 +298,10 @@ export type GameConfig = {
     upgradeCostBase: number
     upgradeCostGrowth: number
 
+    // Per-track growth overrides (multiShot only; falls back to the global growth).
+    multiShotCostGrowth?: number
+    multiShotMetaGrowth?: number
+
     // Permanent (meta) upgrade costs paid with Paladyum.
     metaUpgradeCostBasePoints: number
     metaUpgradeCostGrowth: number
@@ -260,6 +316,7 @@ export type GameConfig = {
 
   enemies: {
     types: EnemyTypeDef[]
+    boss: EnemyBossDef
   }
 
   modules: {
@@ -277,8 +334,18 @@ export type Stats = {
   totalEscapes: number
   bestWave: number
   runsCount: number
+  // Completed runs (incremented when a run ends). Drives progressive unlocks.
+  runsCompleted: number
   totalTimeSec: number
   paladyumDroppedThisRun: number
+}
+
+// Progressive unlocks: serialized UnlockIds.
+export type GameUnlocks = {
+  // Every unlock id the player currently owns.
+  granted: string[]
+  // Ids the player has already looked at (hides the NEW badge).
+  seen: string[]
 }
 
 export type SkillsState = {
@@ -374,6 +441,9 @@ export type GameState = {
   settings: Settings
   stats: Stats
 
+  // Progressive unlocks (persistent across runs).
+  unlocks: GameUnlocks
+
   // Skills progression (persistent).
   skills: SkillsState
 
@@ -417,6 +487,15 @@ export type WaveReport = {
   xpMultiplier?: number
   levelBefore?: number
   levelAfter?: number
+
+  // Boss wave info (optional; only set on boss waves).
+  bossWave?: boolean
+  bossKilled?: boolean
+  bossEscaped?: boolean
+  bossBonusGold?: number
+  bossBonusPoints?: number
+  bossBonusXp?: number
+  bossName?: string
 }
 
 export type OfflineProgressResult = {
@@ -425,6 +504,11 @@ export type OfflineProgressResult = {
   offlineWaves: number
   estimatedKillRatioNoteTR: string
   gainedGold: number
+  gainedPoints: number
+  gainedXp: number
+  levelsGained: number
+  capped: boolean
+  farmWave: number
   factorApplied: number
   stateBefore?: GameState
   stateAfter: GameState
@@ -434,4 +518,6 @@ export type RunSummary = {
   endedAtWave: number
   totalGoldThisRun: number
   totalTimeSec: number
+  // Unlocks granted when the run ended (labels only; shown on the run-end modal).
+  newUnlocks?: { label: string }[]
 }

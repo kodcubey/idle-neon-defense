@@ -1,10 +1,21 @@
-import type { GameConfig, GameState, OfflineProgressResult, RunSummary, TowerUpgradeKey, WaveReport } from '../types'
+import type {
+  AutoNextWaveMode,
+  GameConfig,
+  GameSpeed,
+  GameState,
+  OfflineProgressResult,
+  RunSummary,
+  Settings,
+  SkillCardId,
+  TowerUpgradeKey,
+  WaveReport,
+} from '../types'
 import type { NeonGridGame } from '../phaser/createGame'
 import type { SimPublic } from '../sim/SimEngine'
 import { createNewState } from '../persistence/save'
 import { btn, clear, el, hr, kv } from './dom'
 import { icon, type IconName } from './icons'
-import { formatNumber, formatPaladyumInt, formatPct, formatTimeHhMmSs, formatTimeMMSS } from './format'
+import { formatNumber, formatPaladyumInt, formatPct, formatTimeHhMm, formatTimeHhMmSs, formatTimeMMSS } from './format'
 import {
   baseDmg,
   calcPenaltyFactor,
@@ -13,6 +24,7 @@ import {
   critAverageDamageMult,
   effectiveCritParams,
   fireRate,
+  isBossWave,
   towerArmorPierceBonus,
   towerEscapeDamageMult,
   towerGoldMult,
@@ -43,9 +55,26 @@ import {
   type SkillBranch,
   type SkillId,
 } from '../skills/skills'
-import { SKILL_CARDS } from '../skills/skillCards.ts'
+import { SKILL_CARDS, isSkillCardId } from '../skills/skillCards.ts'
+import {
+  describeLock,
+  describeRule,
+  isNewUnlock,
+  isRuleUnlocked,
+  isUnlocked,
+  markUnlocksSeen,
+  ruleProgress,
+  serializeUnlock,
+  unlockProgress,
+  UNLOCK_RULES,
+  type UnlockId,
+} from '../sim/unlocks'
+import { mountNotifications, notify, notifyUnlocked, setInfoHold } from './notifications'
 
 export type UIScreen = 'boot' | 'menu' | 'hud' | 'settings' | 'stats' | 'offline'
+
+// Wave-complete countdown bar is class-stepped (no inline styles): 20 steps of 5%.
+const AUTO_BAR_STEPS = 20
 
 type UIArgs = {
   root: HTMLElement
@@ -62,9 +91,7 @@ export function createUIStateMachine(args: UIArgs) {
   let skillsTab: SkillBranch = 'attack'
   let skillsSelectedId: SkillId | null = null
 
-  let toastIdSeq = 1
-  const activeToasts: Array<{ id: number; msg: string; kind: 'good' | 'warn' }> = []
-  const toastLayer = el('div', 'ng-toasts')
+  // (Notification center: see ./notifications.ts — mounted on the UI layer below.)
 
   // In dev/HMR or accidental re-init, multiple UI layers can stack and swallow clicks.
   // Reset the UI root so only one active layer exists.
@@ -171,32 +198,203 @@ export function createUIStateMachine(args: UIArgs) {
 
   let screen: UIScreen = args.initialState
 
+  // Boot auto-advance timer (must be cancellable: the offline modal opens right
+  // after startup and the boot timer must not flip the screen to 'menu').
+  let bootTimerId: number | null = null
+
+  // True while the offline progress modal is open. app.ts skips persistence while
+  // this is true so the pending offline reward cannot be overwritten.
+  let offlineModalOpen = false
+
+  function isOfflinePending(): boolean {
+    return offlineModalOpen
+  }
+
+  // Every tower upgrade track (used for NEW badges + marking tracks as seen).
+  const ALL_TRACK_KEYS: TowerUpgradeKey[] = [
+    'damage',
+    'fireRate',
+    'crit',
+    'multiShot',
+    'armorPierce',
+    'baseHP',
+    'slow',
+    'fortify',
+    'repair',
+    'range',
+    'gold',
+  ]
+
+  // Unseen track unlocks captured when the HUD is entered (NEW badge for this run).
+  let newTrackBadgeKeys = new Set<TowerUpgradeKey>()
+
+  // Persist "seen" flags for NEW badges (same path as other state changes).
+  function markSeen(ids: UnlockId[]) {
+    if (!game) return
+    const s = game.getSnapshot()
+    if (!s.unlocks) return
+    const granted = s.unlocks.granted ?? []
+    const seen = s.unlocks.seen ?? []
+    const additions = ids.map(serializeUnlock).filter((k) => granted.includes(k) && !seen.includes(k))
+    if (additions.length === 0) return
+    game.setSnapshot(markUnlocksSeen(s, ids))
+    lastState = game.getSnapshot()
+  }
+
+  function newTag(): HTMLElement {
+    const tag = el('span', 'ng-new-tag')
+    tag.textContent = 'NEW'
+    return tag
+  }
+
+  // Reusable locked-state badge: 16px lock + LOCKED + requirement + mini 4px bar.
+  // Interactive badges (default) open the "Locked" modal on click.
+  function lockBadge(id: UnlockId, st: GameState, interactive = true): HTMLElement {
+    const box: HTMLElement = interactive ? btn('', 'ng-lock-badge ng-lock-badge-btn') : el('div', 'ng-lock-badge')
+
+    const ic = el('span', 'ng-lock-badge-icon')
+    ic.innerHTML = icon('lock', 16)
+    const title = el('span', 'ng-lock-badge-title')
+    title.textContent = 'Locked'
+    const req = el('span', 'ng-lock-badge-req')
+    req.textContent = describeLock(id)
+    box.append(ic, title, req)
+
+    const prog = unlockProgress(st, id)
+    if (prog) {
+      const wrap = el('span', 'ng-lock-badge-progress')
+      const bar = document.createElement('progress')
+      bar.className = 'ng-lock-badge-bar'
+      bar.max = Math.max(1, prog.target)
+      bar.value = Math.max(0, Math.min(prog.current, prog.target))
+      const num = el('span', 'mono ng-lock-badge-num')
+      num.textContent = `${Math.min(prog.current, prog.target)}/${prog.target}`
+      wrap.append(bar, num)
+      box.appendChild(wrap)
+    }
+
+    if (interactive) {
+      ;(box as HTMLButtonElement).onclick = (ev) => {
+        ev.stopPropagation()
+        showLockedModal(id)
+      }
+    }
+    return box
+  }
+
+  // Small "Locked" modal: requirement, current progress, Close.
+  function showLockedModal(id: UnlockId) {
+    const st = game?.getSnapshot() ?? lastState
+
+    const modal = el('div', 'panel ng-screen-modal ng-lock-modal')
+    const h = el('div', 'panel-header')
+    h.textContent = 'Locked'
+
+    const b = el('div', 'panel-body ng-screen-body')
+
+    if (st) b.appendChild(lockBadge(id, st, false))
+
+    const prog = st ? unlockProgress(st, id) : null
+    if (prog) {
+      const line = el('div', 'mono ng-lock-modal-progress')
+      line.textContent = `Progress: ${Math.min(prog.current, prog.target)} / ${prog.target} ${prog.unit}`
+      b.appendChild(line)
+    }
+
+    const row = el('div', 'ng-screen-actions')
+    const close = btn('Close', 'btn btn-primary')
+    row.appendChild(close)
+    b.appendChild(row)
+
+    const overlay = mountModal(modal)
+    close.onclick = () => overlay.remove()
+    overlay.addEventListener('pointerdown', (e) => {
+      if (e.target === overlay) overlay.remove()
+    })
+
+    modal.append(h, b)
+  }
+
+  // PROGRESSION modal: every unlock rule in order, with status + next progress.
+  function showProgressionModal() {
+    const st = game?.getSnapshot() ?? lastState
+    if (!st) return
+
+    const modal = el('div', 'panel ng-screen-modal ng-lock-prog-modal')
+    const h = el('div', 'panel-header')
+    h.textContent = 'Progression'
+
+    const b = el('div', 'panel-body ng-screen-body')
+
+    const nextRule = UNLOCK_RULES.find((r) => !isRuleUnlocked(st, r))
+
+    const list = el('div', 'ng-lock-prog-list')
+    for (const rule of UNLOCK_RULES) {
+      const unlocked = isRuleUnlocked(st, rule)
+      const isNext = rule === nextRule
+      const row = el('div', 'ng-lock-prog-row' + (unlocked ? ' is-unlocked' : '') + (isNext ? ' is-next' : ''))
+
+      const ic = el('span', 'ng-lock-prog-icon')
+      ic.innerHTML = unlocked ? icon('check') : icon('lock', 16)
+
+      const main = el('div', 'ng-lock-prog-main')
+      const label = el('div', 'ng-lock-prog-label')
+      label.textContent = rule.label
+      const req = el('div', 'mono ng-lock-prog-req')
+      req.textContent = unlocked ? 'Unlocked' : describeRule(rule)
+      main.append(label, req)
+
+      if (isNext) {
+        const prog = ruleProgress(st, rule)
+        if (prog) {
+          const wrap = el('div', 'ng-lock-prog-progress')
+          const bar = document.createElement('progress')
+          bar.className = 'ng-lock-prog-bar'
+          bar.max = Math.max(1, prog.target)
+          bar.value = Math.max(0, Math.min(prog.current, prog.target))
+          const num = el('span', 'mono ng-lock-prog-num')
+          num.textContent = `${Math.min(prog.current, prog.target)}/${prog.target} ${prog.unit}`
+          wrap.append(bar, num)
+          main.appendChild(wrap)
+        }
+      }
+
+      row.append(ic, main)
+      list.appendChild(row)
+    }
+    b.appendChild(list)
+
+    const row = el('div', 'ng-screen-actions')
+    const close = btn('Close', 'btn btn-primary')
+    row.appendChild(close)
+    b.appendChild(row)
+
+    const overlay = mountModal(modal)
+    close.onclick = () => overlay.remove()
+    overlay.addEventListener('pointerdown', (e) => {
+      if (e.target === overlay) overlay.remove()
+    })
+
+    modal.append(h, b)
+  }
+
   const top = el('div', 'hud-top')
   const center = el('div', 'ui-center')
   const bottom = el('div')
 
   layer.append(top, center, bottom)
-  layer.appendChild(toastLayer)
 
-  function renderToasts() {
-    clear(toastLayer)
-    if (activeToasts.length === 0) return
-    for (const t of activeToasts) {
-      const item = el('div', 'ng-toast ' + (t.kind === 'warn' ? 'warn' : 'good'))
-      item.textContent = t.msg
-      toastLayer.appendChild(item)
-    }
-  }
+  // Notification center: ONE stack (top-right, below the HUD top bar).
+  mountNotifications(layer)
 
-  function pushToast(msg: string, kind: 'good' | 'warn' = 'good') {
-    const id = toastIdSeq++
-    activeToasts.push({ id, msg, kind })
-    renderToasts()
-    window.setTimeout(() => {
-      const idx = activeToasts.findIndex((t) => t.id === id)
-      if (idx >= 0) activeToasts.splice(idx, 1)
-      renderToasts()
-    }, 2400)
+  // Single place for persisting UI settings: same mechanism the other settings
+  // use (snapshot -> game.setSnapshot; saving happens on state change).
+  function patchSettings(patch: Partial<Settings>) {
+    if (!game) return
+    const s = game.getSnapshot()
+    const next = { ...s, settings: { ...s.settings, ...patch } }
+    game.setSnapshot(next)
+    lastState = game.getSnapshot()
   }
 
   function setFreshLocalSnapshot(forceMenuPause: boolean) {
@@ -280,10 +478,14 @@ export function createUIStateMachine(args: UIArgs) {
       killed: 0,
       escaped: 0,
       spawnedSoFar: 0,
-      timeScale: 2,
+      enemiesRemaining: snap.spawnCount,
+      timeScale: 1,
       paused: true,
       enemies: [],
       projectiles: [],
+      bossActive: false,
+      bossHpFrac: 0,
+      cardCooldowns: [],
       arena: {
         center: { x: 0, y: 0 },
         bounds: { left: 0, top: 0, right: 0, bottom: 0 },
@@ -373,6 +575,11 @@ export function createUIStateMachine(args: UIArgs) {
   }
 
   function setScreen(next: UIScreen) {
+    // Cancel a pending boot transition so it cannot override the new screen.
+    if (bootTimerId !== null) {
+      window.clearInterval(bootTimerId)
+      bootTimerId = null
+    }
     screen = next
     if (game && (next === 'menu' || next === 'boot' || next === 'offline')) {
       game.setPaused(true)
@@ -380,6 +587,13 @@ export function createUIStateMachine(args: UIArgs) {
     if (game && next === 'hud') {
       // Ensure HUD reflects the latest snapshot immediately.
       lastState = game.getSnapshot()
+
+      // Capture unseen track unlocks for the NEW badge, then mark them seen.
+      const st = lastState
+      newTrackBadgeKeys = new Set<TowerUpgradeKey>(
+        st && st.unlocks ? ALL_TRACK_KEYS.filter((key) => isNewUnlock(st, { kind: 'track', key })) : [],
+      )
+      markSeen(ALL_TRACK_KEYS.map((key) => ({ kind: 'track', key }) as UnlockId))
     }
     render()
   }
@@ -417,11 +631,15 @@ export function createUIStateMachine(args: UIArgs) {
 
     if (screen === 'settings') renderSettings()
     if (screen === 'stats') renderStats()
-
-    renderToasts()
   }
 
   function renderBoot() {
+    // A previous boot interval must not survive a re-render.
+    if (bootTimerId !== null) {
+      window.clearInterval(bootTimerId)
+      bootTimerId = null
+    }
+
     const wrap = el('div', 'ng-menu-layout ng-screen ng-screen-boot')
 
     const title = el('div', 'ng-menu-title ng-screen-title')
@@ -443,11 +661,12 @@ export function createUIStateMachine(args: UIArgs) {
 
     // Deterministic-ish animation not used for gameplay; purely visual.
     let t = 0
-    const id = window.setInterval(() => {
+    bootTimerId = window.setInterval(() => {
       t += 0.08
       fill.style.width = `${Math.min(100, t * 100)}%`
       if (t >= 1) {
-        window.clearInterval(id)
+        if (bootTimerId !== null) window.clearInterval(bootTimerId)
+        bootTimerId = null
         setScreen('menu')
       }
     }, 60)
@@ -497,6 +716,23 @@ export function createUIStateMachine(args: UIArgs) {
       return b
     }
 
+    // Progressive unlocks: locked state (lock badge on the right) and NEW badge.
+    const addLockBadge = (b: HTMLButtonElement, id: UnlockId) => {
+      const st = lastState
+      if (!st || isUnlocked(st, id)) return
+      b.classList.add('is-locked')
+      // Non-interactive here: the button itself opens the feature screen, which
+      // shows the same badge (clickable) at the top.
+      b.appendChild(lockBadge(id, st, false))
+    }
+
+    const addNewBadge = (b: HTMLButtonElement, ids: UnlockId[]) => {
+      const st = lastState
+      if (!st) return
+      if (!ids.some((id) => isNewUnlock(st, id))) return
+      b.appendChild(newTag())
+    }
+
     const newRun = menuBtn('New Run', 'play')
     newRun.onclick = () => {
       if (!game) return
@@ -519,6 +755,8 @@ export function createUIStateMachine(args: UIArgs) {
         await showSkillsModal()
       })()
     }
+    addLockBadge(skills, { kind: 'feature', id: 'skillTree' })
+    addNewBadge(skills, [{ kind: 'feature', id: 'skillTree' }])
 
     const skillCardsBtn = menuBtn('Skill Cards', 'cards')
     skillCardsBtn.onclick = () => {
@@ -527,6 +765,11 @@ export function createUIStateMachine(args: UIArgs) {
         await showSkillCardsModal()
       })()
     }
+    // NEW when any card or card slot is unlocked but not looked at yet.
+    addNewBadge(skillCardsBtn, [
+      ...([1, 2, 3] as const).map((slot) => ({ kind: 'cardSlot', slot }) as UnlockId),
+      ...SKILL_CARDS.map((c) => ({ kind: 'card', id: c.id }) as UnlockId),
+    ])
 
     const labBtn = menuBtn('Lab', 'labs')
     labBtn.onclick = () => {
@@ -535,6 +778,8 @@ export function createUIStateMachine(args: UIArgs) {
         await showLabsModal()
       })()
     }
+    addLockBadge(labBtn, { kind: 'feature', id: 'labs' })
+    addNewBadge(labBtn, [{ kind: 'feature', id: 'labs' }])
 
     const stats = menuBtn('Stats', 'stats')
     stats.onclick = () => {
@@ -566,7 +811,13 @@ export function createUIStateMachine(args: UIArgs) {
       void showMetaUpgradesModal()
     }
 
-    list.append(newRun, metaUpg, skills, skillCardsBtn, labBtn, tower, stats, settings, how)
+    const progression = menuBtn('Progression', 'level')
+    progression.onclick = () => {
+      if (game) game.setPaused(true)
+      showProgressionModal()
+    }
+
+    list.append(newRun, metaUpg, progression, skills, skillCardsBtn, labBtn, tower, stats, settings, how)
 
     const ver = el('div', 'muted mono ng-screen-version')
     ver.textContent = `v${config.version}`
@@ -796,6 +1047,12 @@ export function createUIStateMachine(args: UIArgs) {
 
     const b = el('div', 'panel-body ng-lab-body')
 
+    // Progressive unlocks: labs open after 4 completed runs.
+    if (!isUnlocked(state, { kind: 'feature', id: 'labs' })) {
+      b.appendChild(lockBadge({ kind: 'feature', id: 'labs' }, state))
+    }
+    markSeen([{ kind: 'feature', id: 'labs' }])
+
     const nowUTC = Date.now()
     const lab = finalizeResearchIfComplete(sanitizeLabState((state as any).lab), nowUTC)
     const active = lab?.research ?? null
@@ -984,10 +1241,10 @@ export function createUIStateMachine(args: UIArgs) {
         startBtn.onclick = () => {
           const r = g.startLabResearch(key)
           if (!r.ok) {
-            pushToast(r.reason ?? 'Cannot start research.', 'warn')
+            notify(r.reason ?? 'Cannot start research.', { kind: 'warn' })
             return
           }
-          pushToast(`${labelForKey[key]} research started.`, 'good')
+          notify(`${labelForKey[key]} research started.`, { kind: 'good' })
           overlay.remove()
           void showLabsModal()
         }
@@ -1049,6 +1306,11 @@ export function createUIStateMachine(args: UIArgs) {
     h.append(title, close)
 
     const b = el('div', 'panel-body')
+    // Progressive unlocks: the skill tree opens after the first completed run.
+    if (!isUnlocked(state, { kind: 'feature', id: 'skillTree' })) {
+      b.appendChild(lockBadge({ kind: 'feature', id: 'skillTree' }, state))
+    }
+    markSeen([{ kind: 'feature', id: 'skillTree' }])
     const topRow = el('div', 'ng-skills-top')
 
     const sp = Math.max(0, Math.floor(state.skills?.skillPoints ?? 0))
@@ -1070,10 +1332,10 @@ export function createUIStateMachine(args: UIArgs) {
       if (!ok) return
       const r = g.respecSkills()
       if (!r.ok) {
-        pushToast(`Not enough Palladium. Respec cost: ${formatPaladyumInt(r.cost)}`, 'warn')
+        notify(`Not enough Palladium. Respec cost: ${formatPaladyumInt(r.cost)}`, { kind: 'warn' })
         return
       }
-      pushToast(`Skills reset. Cost: ${formatPaladyumInt(r.cost)}.`, 'good')
+      notify(`Skills reset. Cost: ${formatPaladyumInt(r.cost)}.`, { kind: 'good' })
       skillsSelectedId = null
       overlay.remove()
       void showSkillsModal()
@@ -1349,15 +1611,15 @@ export function createUIStateMachine(args: UIArgs) {
     // ---- Buy (same call as the old list button) ---------------------------
     const buyNode = (n: SkillNode) => {
       if (!n.buyable) {
-        pushToast(n.lockReason || 'Cannot buy skill.', 'warn')
+        notify(n.lockReason || 'Cannot buy skill.', { kind: 'warn' })
         return
       }
       const r = g.buySkill(n.id)
       if (!r.ok) {
-        pushToast(r.reason ?? 'Cannot buy skill.', 'warn')
+        notify(r.reason ?? 'Cannot buy skill.', { kind: 'warn' })
         return
       }
-      pushToast(`Skill unlocked: ${n.def.name}`, 'good')
+      notify(`Skill unlocked: ${n.def.name}`, { kind: 'good' })
       overlay.remove()
       void showSkillsModal()
     }
@@ -1545,6 +1807,13 @@ export function createUIStateMachine(args: UIArgs) {
     const state = g.getSnapshot()
     lastState = state
 
+    // Progressive unlocks: NEW badges for this session, then mark cards + slots seen.
+    const cardSlotIds: UnlockId[] = ([1, 2, 3] as const).map((s) => ({ kind: 'cardSlot', slot: s }) as UnlockId)
+    const allCardIds: UnlockId[] = SKILL_CARDS.map((c) => ({ kind: 'card', id: c.id }) as UnlockId)
+    const newCards = new Set(SKILL_CARDS.filter((c) => isNewUnlock(state, { kind: 'card', id: c.id })).map((c) => c.id))
+    const newSlots = new Set(([1, 2, 3] as const).filter((s) => isNewUnlock(state, { kind: 'cardSlot', slot: s })))
+    markSeen([...cardSlotIds, ...allCardIds])
+
     const modal = el('div', 'panel ng-cards-modal')
 
     const overlay = mountModal(modal)
@@ -1581,7 +1850,7 @@ export function createUIStateMachine(args: UIArgs) {
     }
 
     const firstEmptySlot = (): 1 | 2 | 3 | null => {
-      for (const s of [1, 2, 3] as const) if (!equipped[s]) return s
+      for (const s of [1, 2, 3] as const) if (!equipped[s] && isUnlocked(state, { kind: 'cardSlot', slot: s })) return s
       return null
     }
 
@@ -1592,6 +1861,17 @@ export function createUIStateMachine(args: UIArgs) {
       const hh = el('div', 'ng-cards-slot-head')
       hh.textContent = `Slot ${s}`
       const bb = el('div', 'ng-cards-slot-body')
+
+      // Progressive unlocks: a locked slot gets a dashed border and the lock badge.
+      if (!isUnlocked(state, { kind: 'cardSlot', slot: s })) {
+        box.classList.add('is-locked')
+        bb.appendChild(lockBadge({ kind: 'cardSlot', slot: s }, state))
+        box.append(hh, bb)
+        slotsRow.appendChild(box)
+        continue
+      }
+
+      if (newSlots.has(s)) hh.appendChild(newTag())
 
       const id = equipped[s]
       if (!id) {
@@ -1632,7 +1912,8 @@ export function createUIStateMachine(args: UIArgs) {
     const list = el('div', 'ng-cards-list')
 
     for (const c of SKILL_CARDS) {
-      const card = el('div', 'ng-cards-row')
+      const cardUnlocked = isUnlocked(state, { kind: 'card', id: c.id })
+      const card = el('div', 'ng-cards-row' + (cardUnlocked ? '' : ' is-locked'))
 
       const info = el('div', 'ng-cards-row-info')
       const head = el('div', 'ng-card-title')
@@ -1641,11 +1922,23 @@ export function createUIStateMachine(args: UIArgs) {
       const nm = el('span', 'ng-card-name')
       nm.textContent = c.name
       head.append(ic, nm)
+      if (cardUnlocked && newCards.has(c.id)) head.appendChild(newTag())
       const desc = el('div', 'muted ng-cards-row-desc')
       desc.textContent = c.description
       info.append(head, desc)
 
       const action = el('div', 'ng-cards-row-action')
+
+      // Progressive unlocks: locked cards get a dashed border and the lock badge
+      // instead of the Equip button (badge opens the "Locked" modal).
+      if (!cardUnlocked) {
+        card.classList.add('is-locked')
+        action.appendChild(lockBadge({ kind: 'card', id: c.id }, state))
+        card.append(info, action)
+        list.appendChild(card)
+        continue
+      }
+
       const slot = equippedSlotOf(c.id)
       if (slot) {
         const eqBtn = btn('Equipped', 'btn')
@@ -1690,16 +1983,24 @@ export function createUIStateMachine(args: UIArgs) {
     const topPanel = el('div')
     const bar = el('div', 'hud-topbar')
 
-    const timeLeft = Math.max(0, config.sim.waveDurationSec - sim.waveTimeSec)
-
     const lvl = Math.max(0, Math.floor(state.skills?.level ?? 0))
     const xp = Math.max(0, Math.floor(state.skills?.xp ?? 0))
     const sp = Math.max(0, Math.floor(state.skills?.skillPoints ?? 0))
     const nextXP = xpToNext(lvl)
 
+    const waveKv = kv('Wave', String(state.wave), true, undefined, 'wave')
+    {
+      const bossOnWave = isBossWave(state.wave, config)
+      const bossEvery = Math.max(1, Math.floor(config.progression.bossEvery))
+      const nextBossWave = (Math.floor(state.wave / bossEvery) + 1) * bossEvery
+      const bossInfo = el('div', 'mono ng-hud-boss-next' + (bossOnWave ? ' is-boss' : ''))
+      bossInfo.textContent = bossOnWave ? 'BOSS' : `Next boss: wave ${nextBossWave}`
+      waveKv.appendChild(bossInfo)
+    }
+
     bar.append(
-      kv('Wave', String(state.wave), true, undefined, 'wave'),
-      kv('Time', formatTimeMMSS(timeLeft), true, undefined, 'time'),
+      waveKv,
+      kv('Enemies', String(Math.max(0, Math.floor(sim.enemiesRemaining))), true, undefined, 'hp'),
       kv('Gold', formatNumber(state.gold, state.settings.numberFormat), true, undefined, 'gold'),
       kv('Palladium', formatPaladyumInt(state.stats.paladyumDroppedThisRun ?? 0), true, undefined, 'palladium'),
       kv('Level', String(lvl), true, undefined, 'level'),
@@ -1708,6 +2009,60 @@ export function createUIStateMachine(args: UIArgs) {
       kv('DPS', formatNumber(sim.wave.dpsSnap, state.settings.numberFormat), true, undefined, 'dps'),
       kv('HP', `${formatNumber(state.baseHP, 'suffix')}`, true, undefined, 'hp'),
     )
+
+    // Active cards strip (flat, below the top bar, left side). Hidden when no
+    // card is equipped.
+    let cardsStrip: HTMLElement | null = null
+    {
+      const equippedIds: SkillCardId[] = []
+      const eq = (state as any).skillCardsEquipped as Record<number, string | null> | undefined
+      if (eq && typeof eq === 'object') {
+        for (const slot of [1, 2, 3] as const) {
+          const id = eq[slot]
+          if (typeof id === 'string' && isSkillCardId(id)) equippedIds.push(id)
+        }
+      }
+
+      if (equippedIds.length > 0) {
+        const cdById = new Map<string, { remainingSec: number; periodSec: number }>()
+        for (const cd of sim.cardCooldowns ?? []) {
+          cdById.set(cd.id, { remainingSec: cd.remainingSec, periodSec: cd.periodSec })
+        }
+
+        const strip = el('div', 'ng-cards-hud-strip')
+        const stripLabel = el('div', 'ng-cards-hud-label')
+        stripLabel.textContent = 'Active cards'
+        strip.appendChild(stripLabel)
+
+        for (const id of equippedIds) {
+          const def = SKILL_CARDS.find((c) => c.id === id)
+          const item = el('div', 'ng-cards-hud-item')
+          const ic = el('span', 'ng-cards-hud-icon')
+          ic.innerHTML = def?.icon ?? icon('cards')
+          const nm = el('span', 'ng-cards-hud-name')
+          nm.textContent = def?.name ?? id
+
+          const cd = cdById.get(id)
+          if (cd) {
+            // Periodic card: 2px bar that fills as the cooldown elapses.
+            const track = el('div', 'ng-cards-hud-cd')
+            const fill = el('div', 'ng-cards-hud-cd-fill')
+            const pct = cd.periodSec > 0 ? Math.max(0, Math.min(1, 1 - cd.remainingSec / cd.periodSec)) : 1
+            fill.style.width = `${(pct * 100).toFixed(1)}%`
+            track.appendChild(fill)
+            item.append(ic, nm, track)
+          } else {
+            const on = el('span', 'mono ng-cards-hud-on')
+            on.textContent = 'ON'
+            item.append(ic, nm, on)
+          }
+
+          strip.appendChild(item)
+        }
+
+        cardsStrip = strip
+      }
+    }
 
     const body = el('div', 'ng-hud-body')
 
@@ -1747,7 +2102,8 @@ export function createUIStateMachine(args: UIArgs) {
 
     body.append(line, barOuter)
 
-    topPanel.append(bar, body)
+    if (cardsStrip) topPanel.append(bar, cardsStrip, body)
+    else topPanel.append(bar, body)
     top.appendChild(topPanel)
 
     // Bottom bar
@@ -1755,21 +2111,22 @@ export function createUIStateMachine(args: UIArgs) {
     const bb = el('div', 'bottom-bar')
 
     const leftStack = el('div', 'stack')
-    const speed1 = btn('1x', 'btn ng-hud-speed')
-    const speed2 = btn('2x', 'btn ng-hud-speed')
-    const speed3 = btn('3x', 'btn ng-hud-speed')
+    const speedButtons: HTMLButtonElement[] = []
 
     const markSpeed = (button: HTMLButtonElement, active: boolean) => {
       button.classList.toggle('is-selected', active)
       button.setAttribute('aria-pressed', active ? 'true' : 'false')
     }
-    markSpeed(speed1, sim.timeScale === 1)
-    markSpeed(speed2, sim.timeScale === 2)
-    markSpeed(speed3, sim.timeScale === 3)
 
-    speed1.onclick = () => game?.setTimeScale(1)
-    speed2.onclick = () => game?.setTimeScale(2)
-    speed3.onclick = () => game?.setTimeScale(3)
+    for (const s of config.sim.timeScales) {
+      const b = btn(`${s}x`, 'btn ng-hud-speed')
+      markSpeed(b, sim.timeScale === s)
+      b.onclick = () => {
+        game?.setTimeScale(s)
+        patchSettings({ gameSpeed: s })
+      }
+      speedButtons.push(b)
+    }
 
     const pause = btn(sim.paused ? 'Resume' : 'Pause', 'btn')
     pause.onclick = () => {
@@ -1777,7 +2134,7 @@ export function createUIStateMachine(args: UIArgs) {
       render()
     }
 
-    leftStack.append(speed1, speed2, speed3, pause)
+    leftStack.append(...speedButtons, pause)
 
     const rightStack = el('div', 'stack')
     const menu = btn('Menu', 'btn')
@@ -1999,6 +2356,20 @@ export function createUIStateMachine(args: UIArgs) {
     key: TowerUpgradeKey,
     level: number,
   ): HTMLElement {
+    // Progressive unlocks: a locked track renders as a dashed row; the buy
+    // buttons are replaced by the lock badge (clickable -> "Locked" modal).
+    const unlockState = lastState
+    if (unlockState && !isUnlocked(unlockState, { kind: 'track', key })) {
+      const lockedBox = el('div', 'ng-hud-upg-row is-locked')
+      const info = el('div', 'ng-lock-cell')
+      const name = el('div', 'ng-hud-upg-name')
+      name.textContent = label
+      info.append(name)
+
+      lockedBox.append(info, lockBadge({ kind: 'track', key }, unlockState))
+      return lockedBox
+    }
+
     const box = el('div', 'ng-hud-upg-row')
 
     const maxL = upgradeMaxLevel(key, config)
@@ -2020,6 +2391,7 @@ export function createUIStateMachine(args: UIArgs) {
 
     const name = el('div', 'ng-hud-upg-name')
     name.textContent = label
+    if (newTrackBadgeKeys.has(key)) name.appendChild(newTag())
 
     const lvl = el('div', 'mono ng-hud-upg-level')
     lvl.textContent = `Lv ${level}${Number.isFinite(maxL) ? ` / ${maxL}` : ''}`
@@ -2193,7 +2565,74 @@ export function createUIStateMachine(args: UIArgs) {
     nfControl.appendChild(nfRowBtns)
     nfRow.append(nfLabel, nfControl)
 
-    group.append(audioRow, nfRow)
+    const autoRow = el('div', 'ng-screen-row')
+    const autoRowLabel = el('div', 'ng-screen-row-label')
+    autoRowLabel.textContent = 'Auto next wave'
+
+    const autoControl = el('div', 'ng-screen-row-control')
+    const autoRowBtns = el('div', 'stack')
+    const autoButtons = new Map<AutoNextWaveMode, HTMLButtonElement>()
+    const autoOptions: Array<{ mode: AutoNextWaveMode; label: string }> = [
+      { mode: 'off', label: 'Off' },
+      { mode: 'slow', label: `Slow ${config.sim.autoNextDelaysSec.slow}s` },
+      { mode: 'fast', label: `Fast ${config.sim.autoNextDelaysSec.fast}s` },
+      { mode: 'instant', label: 'Instant' },
+    ]
+
+    const markAuto = () => {
+      const active = getSnap()?.settings.autoNextWave ?? 'fast'
+      for (const [m, b] of autoButtons) {
+        b.classList.toggle('is-selected', m === active)
+        b.setAttribute('aria-pressed', m === active ? 'true' : 'false')
+      }
+    }
+
+    for (const opt of autoOptions) {
+      const b = btn(opt.label, 'btn')
+      b.onclick = () => {
+        patchSettings({ autoNextWave: opt.mode })
+        markAuto()
+        args.rerender()
+      }
+      autoButtons.set(opt.mode, b)
+      autoRowBtns.appendChild(b)
+    }
+    markAuto()
+    autoControl.appendChild(autoRowBtns)
+    autoRow.append(autoRowLabel, autoControl)
+
+    const speedRow = el('div', 'ng-screen-row')
+    const speedRowLabel = el('div', 'ng-screen-row-label')
+    speedRowLabel.textContent = 'Default speed'
+
+    const speedControl = el('div', 'ng-screen-row-control')
+    const speedRowBtns = el('div', 'stack')
+    const speedButtons = new Map<GameSpeed, HTMLButtonElement>()
+
+    const markDefaultSpeed = () => {
+      const active: GameSpeed = getSnap()?.settings.gameSpeed ?? 1
+      for (const [s, b] of speedButtons) {
+        b.classList.toggle('is-selected', s === active)
+        b.setAttribute('aria-pressed', s === active ? 'true' : 'false')
+      }
+    }
+
+    for (const s of config.sim.timeScales) {
+      const b = btn(`${s}x`, 'btn')
+      b.onclick = () => {
+        game?.setTimeScale(s)
+        patchSettings({ gameSpeed: s })
+        markDefaultSpeed()
+        args.rerender()
+      }
+      speedButtons.set(s, b)
+      speedRowBtns.appendChild(b)
+    }
+    markDefaultSpeed()
+    speedControl.appendChild(speedRowBtns)
+    speedRow.append(speedRowLabel, speedControl)
+
+    group.append(audioRow, nfRow, autoRow, speedRow)
     body.appendChild(group)
     panel.append(header, body)
     return panel
@@ -2283,7 +2722,8 @@ export function createUIStateMachine(args: UIArgs) {
     const formulas = [
       'enemy_type(w,i) = (A·w + B·i + C) mod K',
       't_i = T · (i/N)^p',
-      'TotalEHP(w) = DPS_snap · T · ρ · G(w)',
+      'TotalEHP(w) = ehp0 · G(w)',
+      'Enemy HP follows a fixed difficulty curve per wave.',
     ]
     for (const f of formulas) {
       const line = el('div', 'mono ng-screen-line')
@@ -2418,7 +2858,78 @@ export function createUIStateMachine(args: UIArgs) {
     })
   }
 
+  // ---- Boss wave banner ------------------------------------------------------
+  let bossBannerFadeTimer: number | null = null
+  let bossBannerRemoveTimer: number | null = null
+
+  // Flat strip at the top center. Lives on the UI layer (not inside top/center/
+  // bottom), so HUD re-renders and auto-next-wave modals never clear it.
+  function showBossBanner(info: { wave: number; name: string }) {
+    if (bossBannerFadeTimer !== null) {
+      window.clearTimeout(bossBannerFadeTimer)
+      bossBannerFadeTimer = null
+    }
+    if (bossBannerRemoveTimer !== null) {
+      window.clearTimeout(bossBannerRemoveTimer)
+      bossBannerRemoveTimer = null
+    }
+    const existing = layer.querySelector('.ng-boss-banner')
+    if (existing) existing.remove()
+
+    const strip = el('div', 'ng-boss-banner')
+    const ic = el('span', 'ng-boss-banner-icon')
+    ic.innerHTML = icon('hp', 14)
+    const tx = el('span', 'ng-boss-banner-text')
+    tx.textContent = `BOSS WAVE ${info.wave} - ${info.name.toUpperCase()}`
+    strip.append(ic, tx)
+    layer.appendChild(strip)
+
+    // While the banner is visible, info toasts wait in the queue (warn still shows).
+    setInfoHold(true)
+
+    // Visible 3 s, then fade 150 ms (CSS transition), then remove.
+    bossBannerFadeTimer = window.setTimeout(() => {
+      bossBannerFadeTimer = null
+      strip.classList.add('is-fading')
+    }, 3000)
+    bossBannerRemoveTimer = window.setTimeout(() => {
+      bossBannerRemoveTimer = null
+      strip.remove()
+      setInfoHold(false)
+    }, 3150)
+  }
+
   function showWaveComplete(report: WaveReport) {
+    const delays = config.sim.autoNextDelaysSec
+    const stateNow = game?.getSnapshot() ?? lastState
+    const mode: AutoNextWaveMode = stateNow?.settings.autoNextWave ?? 'fast'
+    const numberFormat = stateNow?.settings.numberFormat ?? 'suffix'
+
+    // 'instant': skip the modal and advance right away with a one-line toast.
+    if (mode === 'instant') {
+      const maxHP = stateNow ? calcBaseHPMax(stateNow, config) : 0
+      const lowHP = !!stateNow && maxHP > 0 && stateNow.baseHP < 0.3 * maxHP
+      const leveledUp =
+        typeof report.levelBefore === 'number' && typeof report.levelAfter === 'number' && report.levelAfter > report.levelBefore
+      const milestone = report.wave % 10 === 0
+
+      // Exceptions keep the modal (fast delay, at least 3s).
+      if (!milestone && !leveledUp && !lowHP) {
+        // Wave messages coalesce in the notification stack (key 'wave', "xN").
+        notify(
+          `Wave ${report.wave} cleared | KR ${report.killRatio.toFixed(2)} | +${formatNumber(report.rewardGold, numberFormat)} gold`,
+          { kind: 'info', key: 'wave' },
+        )
+        game?.continueNextWave()
+        return
+      }
+    }
+
+    // 'off' => no countdown; 'slow'/'fast' => configured delay;
+    // 'instant' with an exception => fast delay, at least 3s.
+    const delaySec =
+      mode === 'off' ? 0 : mode === 'slow' ? delays.slow : mode === 'fast' ? delays.fast : Math.max(delays.fast, 3)
+
     const modal = el('div', 'panel ng-screen-modal ng-screen-wave-modal')
 
     const h = el('div', 'panel-header')
@@ -2443,7 +2954,7 @@ export function createUIStateMachine(args: UIArgs) {
       tableRow('Escaped', String(report.escaped)),
       tableRow('Kill ratio', report.killRatio.toFixed(2)),
       tableRow('Threshold', report.threshold.toFixed(2)),
-      tableRow('Gold', formatNumber(report.rewardGold, lastState?.settings.numberFormat ?? 'suffix')),
+      tableRow('Gold', formatNumber(report.rewardGold, numberFormat)),
       tableRow('Palladium', formatPaladyumInt(report.rewardPoints)),
     )
 
@@ -2459,17 +2970,39 @@ export function createUIStateMachine(args: UIArgs) {
       tableRow('Penalty', `x${report.penaltyFactor.toFixed(2)}`, warn ? 'ng-screen-val-danger' : 'ng-screen-val-ok'),
     )
 
+    // Boss wave rows.
+    if (report.bossWave) {
+      const bossLabel = report.bossName ? ` (${report.bossName.toUpperCase()})` : ''
+      if (report.bossKilled) {
+        table.append(
+          tableRow(
+            `BOSS: DEFEATED${bossLabel}`,
+            `+${formatNumber(report.bossBonusGold ?? 0, numberFormat)} gold  +${formatPaladyumInt(report.bossBonusPoints ?? 0)} Paladyum`,
+            'ng-screen-val-ok',
+          ),
+        )
+      } else if (report.bossEscaped) {
+        table.append(
+          tableRow(
+            `BOSS: ESCAPED${bossLabel}`,
+            `base took ${formatNumber(report.baseDamageFromEscapes, numberFormat)} damage`,
+            'ng-screen-val-danger',
+          ),
+        )
+      }
+    }
+
     b.appendChild(table)
 
     const c = btn('Continue', 'btn btn-primary')
     const overlay = mountModal(modal)
-    const AUTO_CLOSE_SEC = 10
     const startedAt = performance.now()
     let done = false
+    let timerId: number | null = null
     const finish = () => {
       if (done) return
       done = true
-      clearInterval(tick)
+      if (timerId !== null) window.clearInterval(timerId)
       overlay.remove()
       game?.continueNextWave()
     }
@@ -2482,29 +3015,37 @@ export function createUIStateMachine(args: UIArgs) {
 
     const barOuter = el('div', 'bar ng-screen-auto-bar')
 
-    const barInner = el('div', 'fill')
+    const barInner = el('div', 'fill ng-auto-p0')
     barOuter.appendChild(barInner)
 
     autoBox.append(autoLabel, barOuter)
 
-    const tick = window.setInterval(() => {
-      if (done) return
-      const elapsed = (performance.now() - startedAt) / 1000
-      const left = Math.max(0, AUTO_CLOSE_SEC - elapsed)
-      const progress = Math.max(0, Math.min(1, elapsed / AUTO_CLOSE_SEC))
-      autoLabel.textContent = `Auto-continue in ${left.toFixed(1)}s`
-      barInner.style.width = `${(progress * 100).toFixed(2)}%`
-      if (left <= 0) finish()
-    }, 100)
-
     const row = el('div', 'ng-screen-actions')
     row.appendChild(c)
-    b.append(row, autoBox)
+    b.append(row)
+
+    if (delaySec > 0) {
+      autoLabel.textContent = `Auto-continue in ${delaySec.toFixed(1)}s`
+      b.appendChild(autoBox)
+
+      timerId = window.setInterval(() => {
+        if (done) return
+        const elapsed = (performance.now() - startedAt) / 1000
+        const left = Math.max(0, delaySec - elapsed)
+        const progress = Math.max(0, Math.min(1, elapsed / delaySec))
+        const step = Math.max(0, Math.min(AUTO_BAR_STEPS, Math.round(progress * AUTO_BAR_STEPS)))
+        autoLabel.textContent = `Auto-continue in ${left.toFixed(1)}s`
+        // Width is class-stepped (no inline styles).
+        barInner.className = `fill ng-auto-p${step}`
+        if (left <= 0) finish()
+      }, 100)
+    }
 
     modal.append(h, b)
   }
 
   function showOffline(result: OfflineProgressResult) {
+    offlineModalOpen = true
     setScreen('offline')
 
     const modal = el('div', 'panel ng-screen-modal ng-screen-offline-modal')
@@ -2525,19 +3066,29 @@ export function createUIStateMachine(args: UIArgs) {
       return r
     }
 
+    const numberFormat = lastState?.settings.numberFormat ?? 'suffix'
+
     table.append(
-      tableRow('Time', formatTimeMMSS(result.elapsedSec)),
-      tableRow('Estimated waves', String(result.offlineWaves)),
-      tableRow(
-        'Gains',
-        `${formatNumber(result.gainedGold, lastState?.settings.numberFormat ?? 'suffix')} (x${result.factorApplied.toFixed(2)})`,
-      ),
+      tableRow('Time away', formatTimeHhMm(result.elapsedSec)),
+      tableRow('Efficiency', `${formatPct(result.factorApplied)} of active income`),
+      tableRow('Farm wave', String(result.farmWave)),
+      tableRow('Offline waves (equiv)', String(result.offlineWaves)),
+      tableRow('Gold', `+${formatNumber(result.gainedGold, numberFormat)}`),
+      tableRow('Palladium', `+${formatPaladyumInt(result.gainedPoints)}`),
+      tableRow('XP', `+${Math.max(0, Math.floor(result.gainedXp))}`),
+      tableRow('Levels gained', `+${Math.max(0, Math.floor(result.levelsGained))}`),
     )
 
     const note = el('div', 'muted ng-screen-note')
-    note.textContent = `Note: ${result.estimatedKillRatioNoteTR}`
+    note.textContent = result.estimatedKillRatioNoteTR
 
     b.append(table, note)
+
+    if (result.capped) {
+      const capped = el('div', 'mono ng-offline-capped')
+      capped.textContent = `Capped at ${config.progression.offlineMaxHours} hours`
+      b.appendChild(capped)
+    }
 
     const overlay = mountModal(modal)
 
@@ -2549,6 +3100,9 @@ export function createUIStateMachine(args: UIArgs) {
       collect.disabled = true
       try {
         await withLoading(async () => {
+          // Rewards are being applied: persistence is allowed again, and
+          // stateAfter already carries the new lastSaveTimestampUTC.
+          offlineModalOpen = false
           g.setSnapshot(result.stateAfter)
           lastState = g.getSnapshot()
 
@@ -2598,6 +3152,20 @@ export function createUIStateMachine(args: UIArgs) {
     )
 
     b.appendChild(table)
+
+    // Progressive unlocks: what this run unlocked (hidden when empty).
+    if (summary.newUnlocks && summary.newUnlocks.length > 0) {
+      const sec = el('div', 'ng-unlocked-list')
+      const t = el('div', 'ng-unlocked-title')
+      t.textContent = 'Unlocked this run'
+      sec.appendChild(t)
+      for (const u of summary.newUnlocks) {
+        const line = el('div', 'mono ng-unlocked-line')
+        line.textContent = u.label
+        sec.appendChild(line)
+      }
+      b.appendChild(sec)
+    }
 
     const overlay = mountModal(modal)
 
@@ -2663,6 +3231,12 @@ export function createUIStateMachine(args: UIArgs) {
     lastState = s
   }
 
+  // Mid-run unlock toast(s): "Unlocked: <label>".
+  function showUnlockToast(labels: string[]) {
+    // Unlocks granted in the same moment are merged into one line.
+    notifyUnlocked(labels)
+  }
+
   return {
     bindGame,
     setHUDState,
@@ -2670,5 +3244,8 @@ export function createUIStateMachine(args: UIArgs) {
     showWaveComplete,
     showOffline,
     showGameOver,
+    showBossBanner,
+    showUnlockToast,
+    isOfflinePending,
   }
 }

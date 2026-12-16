@@ -24,12 +24,18 @@ export const defaultConfig: GameConfig = {
   sim: {
     tickHz: 60,
     waveDurationSec: 30.0,
-    timeScales: [1, 2, 3],
-    autoOverlayCloseSec: 1.6,
+    // Waves end when every enemy is resolved; this caps the extra time.
+    waveMaxTimeMult: 2.5,
+    timeScales: [1, 2, 3, 4],
+    autoNextDelaysSec: { slow: 10, fast: 2, instant: 0 },
   },
 
   progression: {
+    // Note: unused since EHP uses ehp0.
     clearFactorRho: 0.72,
+
+    ehp0: 110,
+    escapeGExp: 0.6,
 
     d0: 8,
     dmgGrowthD: 0.078,
@@ -39,11 +45,14 @@ export const defaultConfig: GameConfig = {
 
     prestigeMu: 0.06,
 
-    a: 0.042,
-    b: 0.028,
-    c: 0.018,
+    a: 0.09,
+    b: 0.04,
+    c: 0.022,
     earlyEnd: 50,
     midEnd: 200,
+
+    // Boss waves: every 10th wave contains one boss.
+    bossEvery: 10,
 
     nMin: 8,
     nMaxHigh: 90,
@@ -69,20 +78,20 @@ export const defaultConfig: GameConfig = {
     armorAlpha: 0.12,
     speedK: 0.6,
 
-    th0: 0.56,
-    thSlope: 0.055,
-    thMin: 0.56,
-    thMax: 0.92,
+    th0: 0.25,
+    thSlope: 0.11,
+    thMin: 0.25,
+    thMax: 0.9,
 
     penK: 0.95,
     penMin: 0.5,
 
-    g0: 0.5,
+    g0: 0.7,
     gamma: 0.68,
     goldWaveK: 0.16,
     // Paladyum baseline per-wave reward (tiered by 10 waves).
     // Tuned up to keep early-game motivation (17 Şubat 2026).
-    p0: 7.5,
+    p0: 24,
     pointsGrowthPer10: 1.22,
 
     enableEscapeDamage: true,
@@ -92,6 +101,12 @@ export const defaultConfig: GameConfig = {
     offlineFactor: 0.6,
     offlineKillK0: 0.22,
     offlineKillK1: 0.75,
+
+    // Offline progress (balance-safe: fraction of active income, capped).
+    offlineEfficiency: 0.1,
+    offlineMaxHours: 8,
+    offlineMinAwaySec: 120,
+    offlineWaveLengthMult: 1.3,
     
     // Skills
     // XP per wave scales with a controlled wave multiplier:
@@ -130,7 +145,7 @@ export const defaultConfig: GameConfig = {
         damage: 1.0,
         fireRate: 1.15,
         crit: 1.3,
-        multiShot: 2.0,
+        multiShot: 33,
         armorPierce: 1.35,
 
         // Defense
@@ -174,9 +189,13 @@ export const defaultConfig: GameConfig = {
     upgradeCostBase: 12,
     upgradeCostGrowth: 1.17,
 
+    // multiShot track grows much faster than the global growth.
+    multiShotCostGrowth: 7.5,
+    multiShotMetaGrowth: 3,
+
     // Permanent upgrades (Paladyum / points)
-    metaUpgradeCostBasePoints: 55,
-    metaUpgradeCostGrowth: 1.23,
+    metaUpgradeCostBasePoints: 30,
+    metaUpgradeCostGrowth: 1.2,
 
     moduleUnlockPointCostBase: 22,
     moduleUnlockPointCostGrowth: 1.45,
@@ -196,6 +215,23 @@ export const defaultConfig: GameConfig = {
       { id: 'CR', nameTR: 'Chrome', color: '#9AA3AE', sides: 8, hpMult: 1.05, armorMult: 1.55, baseSpeed: 50 },
       { id: 'PH', nameTR: 'Phase', color: '#C2476A', sides: 5, hpMult: 0.95, armorMult: 0.85, baseSpeed: 74 },
     ],
+
+    // Boss (not part of enemies.types). Holds hpShare of the wave's totalEHP,
+    // so the wave's total HP pool is unchanged.
+    boss: {
+      hpShare: 0.25,
+      spawnAtFrac: 0.2,
+      speedMult: 0.55,
+      armorMult: 1.5,
+      escapeDamageMult: 6,
+      slowEffectMult: 0.5,
+      bonusGoldMult: 1.0,
+      bonusPointsMult: 1.0,
+      bonusXpMult: 0.5,
+      radiusMult: 2.4,
+      sides: 8,
+      names: ['Breaker', 'Warden', 'Siege Core', 'Void Eater', 'Overseer'],
+    },
   },
 
   // Modules feature removed/disabled.

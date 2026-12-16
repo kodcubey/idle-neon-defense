@@ -59,7 +59,8 @@ Tema: Neon cyberpunk (near-black + grid + neon glow). Palet config’te sabittir
     - `threshold(w)` çizgisi (metinsel gösterim + bar)
     - `penaltyFactor` canlı tahmin
   - Tooltips
-    - DPS_snap: “wave başı snapshot; TotalEHP bununla belirlenir”
+    - DPS_snap: “wave başı snapshot; sadece bilgi amaçlı”
+    - Enemy HP follows a fixed difficulty curve per wave.
 
 - Left Panel (collapsible)
   - Tower Upgrades (4 track)
@@ -252,10 +253,13 @@ Parçalı büyüme:
 ### 3.3) TotalEHP(w)
 
 $$
-TotalEHP(w) = DPS_{snap}\cdot T\cdot \rho\cdot G(w)
+TotalEHP(w) = ehp0 \cdot G(w)
 $$
 
-- $\rho$ (clearFactor): 0.85–0.95 (varsayılan 0.90)
+Enemy HP follows a fixed difficulty curve per wave.
+
+- $ehp0$: dalga 1 referans EHP havuzu (varsayılan 110)
+- $\rho$ (clearFactorRho): artık kullanılmıyor (EHP `ehp0` kullanır)
 
 ### 3.4) Spawn count
 

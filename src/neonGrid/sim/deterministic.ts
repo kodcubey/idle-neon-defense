@@ -365,10 +365,10 @@ export function calcG(wave: number, cfg: GameConfig): number {
 }
 
 export function calcTotalEHP(wave: number, dpsSnap: number, cfg: GameConfig): number {
-  const T = cfg.sim.waveDurationSec
-  const rho = cfg.progression.clearFactorRho
-  const g = calcG(wave, cfg)
-  return Math.max(1, dpsSnap * T * rho * g)
+  // Enemy HP pool follows a fixed reference curve (NOT the player's live DPS),
+  // so every upgrade the player buys translates into real progress.
+  void dpsSnap
+  return Math.max(1, cfg.progression.ehp0 * calcG(wave, cfg))
 }
 
 export function calcSpawnCount(wave: number, cfg: GameConfig, quality: GameState['settings']['quality'], mods?: ModuleAggregate): number {
@@ -415,6 +415,23 @@ export function calcEnemyTypeIndex(wave: number, index1: number, cfg: GameConfig
   const raw = A * w + B * i + C
   const mod = ((raw % K) + K) % K
   return mod
+}
+
+// Boss waves: every progression.bossEvery-th wave (wave 10, 20, 30, ...).
+export function isBossWave(wave: number, cfg: GameConfig): boolean {
+  const w = Math.floor(wave)
+  const every = Math.max(1, Math.floor(cfg.progression.bossEvery))
+  return w >= 1 && w % every === 0
+}
+
+// Deterministic boss name per boss wave (cycles through enemies.boss.names).
+export function bossName(wave: number, cfg: GameConfig): string {
+  const names = cfg.enemies.boss.names
+  if (!names || names.length === 0) return 'Boss'
+  const every = Math.max(1, Math.floor(cfg.progression.bossEvery))
+  const w = Math.max(every, Math.floor(wave))
+  const idx = Math.floor(w / every) - 1
+  return names[((idx % names.length) + names.length) % names.length]
 }
 
 export function calcTypeVariationS(index1: number, cfg: GameConfig): number {

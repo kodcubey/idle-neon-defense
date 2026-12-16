@@ -118,42 +118,8 @@ body { overflow: hidden; background: var(--bg); }
   animation: ng-spin 700ms linear infinite;
 }
 
-/* ---------- Toasts ----------------------------------------------------- */
-.ng-toasts {
-  position: absolute;
-  left: 50%;
-  bottom: 18px;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  pointer-events: none;
-  z-index: 20000;
-}
-
-.ng-toast {
-  pointer-events: none;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-left-width: 3px;
-  border-left-color: var(--muted);
-  border-radius: var(--r-sm);
-  padding: 7px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.35;
-  color: var(--text);
-  max-width: min(520px, calc(100vw - 24px));
-  animation: ng-toast-in 150ms var(--ease) both;
-}
-
-.ng-toast.good { border-left-color: var(--c-success); }
-.ng-toast.warn { border-left-color: var(--danger); }
-
-@keyframes ng-toast-in {
-  from { transform: translateY(8px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
-}
+/* ---------- Notification center ------------------------------------- */
+/* (Old bottom-center toasts were replaced by the ng-notify-* stack.) */
 
 /* ---------- Skills Modal ---------------------------------------------- */
 .ng-skills-top {
@@ -1927,6 +1893,14 @@ input[type="checkbox"]:checked {
 
 .ng-screen-wave-modal { width: min(460px, calc(100vw - 24px)); }
 .ng-screen-offline-modal { width: min(520px, calc(100vw - 24px)); }
+
+/* Offline: counted away time hit the cap. */
+.ng-offline-capped {
+  margin-top: 6px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--c-reward);
+}
 .ng-screen-gameover-modal { width: min(520px, calc(100vw - 24px)); }
 .ng-screen-settings-modal { width: min(640px, calc(100vw - 20px)); }
 .ng-screen-stats-modal { width: min(720px, calc(100vw - 20px)); }
@@ -2038,6 +2012,30 @@ input[type="checkbox"]:checked {
   width: 100%;
 }
 
+/* Wave-complete countdown fill: class-stepped width (no inline styles).
+   20 steps of 5% (AUTO_BAR_STEPS in uiStateMachine.ts). */
+.ng-screen-auto-bar > .fill.ng-auto-p0 { width: 0%; }
+.ng-screen-auto-bar > .fill.ng-auto-p1 { width: 5%; }
+.ng-screen-auto-bar > .fill.ng-auto-p2 { width: 10%; }
+.ng-screen-auto-bar > .fill.ng-auto-p3 { width: 15%; }
+.ng-screen-auto-bar > .fill.ng-auto-p4 { width: 20%; }
+.ng-screen-auto-bar > .fill.ng-auto-p5 { width: 25%; }
+.ng-screen-auto-bar > .fill.ng-auto-p6 { width: 30%; }
+.ng-screen-auto-bar > .fill.ng-auto-p7 { width: 35%; }
+.ng-screen-auto-bar > .fill.ng-auto-p8 { width: 40%; }
+.ng-screen-auto-bar > .fill.ng-auto-p9 { width: 45%; }
+.ng-screen-auto-bar > .fill.ng-auto-p10 { width: 50%; }
+.ng-screen-auto-bar > .fill.ng-auto-p11 { width: 55%; }
+.ng-screen-auto-bar > .fill.ng-auto-p12 { width: 60%; }
+.ng-screen-auto-bar > .fill.ng-auto-p13 { width: 65%; }
+.ng-screen-auto-bar > .fill.ng-auto-p14 { width: 70%; }
+.ng-screen-auto-bar > .fill.ng-auto-p15 { width: 75%; }
+.ng-screen-auto-bar > .fill.ng-auto-p16 { width: 80%; }
+.ng-screen-auto-bar > .fill.ng-auto-p17 { width: 85%; }
+.ng-screen-auto-bar > .fill.ng-auto-p18 { width: 90%; }
+.ng-screen-auto-bar > .fill.ng-auto-p19 { width: 95%; }
+.ng-screen-auto-bar > .fill.ng-auto-p20 { width: 100%; }
+
 /* Settings rows */
 .ng-screen-group {
   border: 1px solid var(--line);
@@ -2070,6 +2068,10 @@ input[type="checkbox"]:checked {
   justify-content: flex-end;
   gap: 6px;
   min-width: 0;
+}
+
+.ng-screen-row-control .stack {
+  justify-content: flex-end;
 }
 
 .ng-screen-row-control input[type="range"] {
@@ -2244,3 +2246,452 @@ input[type="checkbox"]:checked {
   .ng-cards-row { grid-template-columns: 1fr; }
   .ng-cards-row-action .btn { width: 100%; min-width: 0; }
 }
+
+/* ---------- Boss waves --------------------------------------------------- */
+
+/* Boss banner: flat strip at the top center, 1px danger border, no glow. */
+.ng-boss-banner {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--surface);
+  border: 1px solid var(--danger);
+  border-radius: var(--r-sm);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 150ms linear;
+}
+
+.ng-boss-banner.is-fading { opacity: 0; }
+
+.ng-boss-banner-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--danger);
+}
+
+.ng-boss-banner-text {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* HUD: next boss / BOSS label under the wave counter. */
+.ng-hud-boss-next {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.ng-hud-boss-next.is-boss { color: var(--danger); }
+
+
+/* ---------- Progressive unlocks ------------------------------------------ */
+
+/* NEW tag: flat accent tag (no glow, no radius). */
+.ng-new-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 14px;
+  padding: 0 4px;
+  flex: 0 0 auto;
+  border-radius: 0;
+  background: var(--c-reward);
+  color: var(--bg);
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 14px;
+}
+
+/* Locked menu buttons (badge: see ng-lock-badge). */
+.ng-screen-menu-btn.is-locked .ng-btn-label { color: var(--muted); }
+
+/* Menu NEW badge sits at the right end of the row. */
+.ng-screen-menu-btn > .ng-new-tag { margin-left: auto; }
+/* The Skills button also carries the unspent-points badge at the top right. */
+.ng-screen-menu-btn:has(.ng-menu-badge) > .ng-new-tag { margin-right: 20px; }
+
+/* Locked HUD upgrade row. */
+.ng-hud-upg-row.is-locked {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.ng-hud-upg-row.is-locked .ng-hud-upg-name { color: var(--muted); }
+.ng-hud-upg-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.ng-lock-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Locked skill cards / slots. */
+.ng-cards-row.is-locked .ng-card-title,
+.ng-cards-row.is-locked .ng-cards-row-desc,
+.ng-cards-row.is-locked .ng-card-icon {
+  opacity: 0.6;
+  color: var(--muted);
+}
+.ng-cards-slot-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.ng-cards-slot.is-locked .ng-cards-slot-empty { opacity: 0.8; }
+
+/* Run-end unlock list. */
+.ng-unlocked-list {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.ng-unlocked-title {
+  margin-bottom: 4px;
+  font-family: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--c-reward);
+}
+.ng-unlocked-line {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+
+/* ---------- HUD active cards strip --------------------------------------- */
+.ng-cards-hud-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 4px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.ng-cards-hud-label {
+  font-family: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.ng-cards-hud-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ng-cards-hud-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  color: var(--c-special);
+}
+.ng-cards-hud-icon svg { width: 14px; height: 14px; display: block; }
+
+.ng-cards-hud-name {
+  font-family: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* Periodic card cooldown: flat 2px bar that fills as the cooldown elapses. */
+.ng-cards-hud-cd {
+  width: 40px;
+  height: 2px;
+  flex: 0 0 auto;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.ng-cards-hud-cd-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--c-special);
+}
+
+.ng-cards-hud-on {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--c-success);
+}
+
+
+/* ---------- Notification center (ng-notify-*) ---------------------------- */
+
+/* ONE stack: top-right, below the HUD top bar. Never over the bottom bar. */
+.ng-notify-stack {
+  position: absolute;
+  top: 76px;
+  right: 12px;
+  z-index: 16000;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 280px;
+  pointer-events: none;
+}
+
+.ng-notify {
+  pointer-events: none;
+  padding: 7px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  border-left-color: var(--muted);
+  border-radius: var(--r-sm);
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  opacity: 1;
+  transition: opacity 150ms linear;
+}
+
+.ng-notify-info { border-left-color: var(--c-player); }
+.ng-notify-good { border-left-color: var(--c-success); }
+.ng-notify-warn { border-left-color: var(--danger); }
+.ng-notify.is-fading { opacity: 0; }
+
+/* Under 640px: full width, pinned to the top. */
+@media (max-width: 639px) {
+  .ng-notify-stack {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+  }
+}
+
+/* ---------- Locked state (ng-lock-*) ------------------------------------- */
+
+/* Reusable lock badge: 16px lock + LOCKED + requirement + mini 4px bar. */
+.ng-lock-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px dashed var(--muted);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 0;
+  text-align: left;
+  text-transform: none;
+  color: var(--muted);
+}
+
+.ng-lock-badge-btn { cursor: pointer; }
+.ng-lock-badge-btn:hover {
+  border-color: var(--c-player);
+  color: var(--text);
+}
+
+.ng-lock-badge-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+.ng-lock-badge-icon svg { width: 16px; height: 16px; display: block; }
+
+.ng-lock-badge-title {
+  font-family: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--danger);
+  white-space: nowrap;
+}
+
+.ng-lock-badge-req { white-space: nowrap; }
+
+.ng-lock-badge-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+/* Mini progress bar (native <progress>: no inline styles). */
+.ng-lock-badge-bar,
+.ng-lock-prog-bar {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 40px;
+  height: 4px;
+  border: 0;
+  border-radius: 0;
+  background: var(--line);
+  overflow: hidden;
+}
+.ng-lock-badge-bar::-webkit-progress-bar,
+.ng-lock-prog-bar::-webkit-progress-bar { background: var(--line); }
+.ng-lock-badge-bar::-webkit-progress-value,
+.ng-lock-prog-bar::-webkit-progress-value { background: var(--c-player); }
+.ng-lock-badge-bar::-moz-progress-bar,
+.ng-lock-prog-bar::-moz-progress-bar { background: var(--c-player); }
+
+.ng-lock-badge-num {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Locked HUD upgrade row: whole row dashed, badge replaces the buy buttons. */
+.ng-hud-upg-row.is-locked {
+  grid-template-columns: minmax(0, 1fr) auto;
+  border: 1px dashed var(--muted);
+  padding: 5px 6px;
+  margin: 3px 0;
+}
+.ng-hud-upg-row.is-locked .ng-hud-upg-name { color: var(--muted); }
+
+/* Locked skill cards / slots: dashed border. */
+.ng-cards-row.is-locked,
+.ng-cards-slot.is-locked {
+  border: 1px dashed var(--muted);
+  padding: 6px;
+  background: var(--surface-2);
+}
+
+/* Main-menu buttons: badge sits on the right of the row. */
+.ng-screen-menu-btn.is-locked .ng-lock-badge {
+  margin-left: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.ng-screen-menu-btn.is-locked .ng-lock-badge-req {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Small "Locked" modal. */
+.ng-lock-modal { width: min(420px, calc(100vw - 24px)); }
+.ng-lock-modal-progress {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* PROGRESSION modal: one row per unlock rule, next one highlighted. */
+.ng-lock-prog-modal { width: min(560px, calc(100vw - 24px)); }
+
+.ng-lock-prog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ng-lock-prog-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.ng-lock-prog-row.is-unlocked { opacity: 0.85; }
+
+.ng-lock-prog-row.is-next {
+  border-color: var(--c-player);
+  background: var(--surface);
+}
+
+.ng-lock-prog-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+.ng-lock-prog-icon svg { width: 16px; height: 16px; display: block; }
+.ng-lock-prog-row.is-unlocked .ng-lock-prog-icon { color: var(--c-success); }
+
+.ng-lock-prog-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ng-lock-prog-label {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.ng-lock-prog-req {
+  font-size: 10px;
+  color: var(--muted);
+}
+.ng-lock-prog-row.is-next .ng-lock-prog-req { color: var(--c-player); }
+
+.ng-lock-prog-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.ng-lock-prog-num {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+

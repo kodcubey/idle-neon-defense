@@ -3,6 +3,7 @@ import { exportEncryptedSaveString, importEncryptedSaveFile } from './encryptedS
 import { defaultSkillState } from '../skills/skills'
 import { defaultLabState, finalizeResearchIfComplete, sanitizeLabState } from '../labs/labs'
 import { isSkillCardId } from '../skills/skillCards.ts'
+import { ALWAYS_UNLOCKED, allUnlockIds, serializeUnlock } from '../sim/unlocks'
 
 const LOCAL_SAVE_KEY = 'neon-grid:local-save:v1'
 
@@ -14,6 +15,8 @@ function defaultSettings(): Settings {
     numberFormat: 'suffix',
     reduceEffects: false,
     language: 'en',
+    gameSpeed: 1,
+    autoNextWave: 'fast',
   }
 }
 
@@ -23,6 +26,7 @@ function defaultStats(): Stats {
     totalEscapes: 0,
     bestWave: 1,
     runsCount: 0,
+    runsCompleted: 0,
     totalTimeSec: 0,
     paladyumDroppedThisRun: 0,
   }
@@ -89,6 +93,12 @@ export function createNewState(config: GameConfig, nowUTC: number): GameState {
     settings: defaultSettings(),
     stats: defaultStats(),
 
+    // New saves start with the "always unlocked" set only.
+    unlocks: {
+      granted: ALWAYS_UNLOCKED.map(serializeUnlock),
+      seen: ALWAYS_UNLOCKED.map(serializeUnlock),
+    },
+
     skills: defaultSkillState(),
 
     lab: defaultLabState(),
@@ -118,8 +128,34 @@ export function rehydrateImportedState(config: GameConfig, input: GameState, now
   merged.stats.totalEscapes = Math.max(0, Math.floor(merged.stats.totalEscapes))
   merged.stats.bestWave = Math.max(1, Math.floor(merged.stats.bestWave))
   merged.stats.runsCount = Math.max(0, Math.floor(merged.stats.runsCount))
+  merged.stats.runsCompleted =
+    typeof merged.stats.runsCompleted === 'number' && Number.isFinite(merged.stats.runsCompleted)
+      ? Math.max(0, Math.floor(merged.stats.runsCompleted))
+      : 0
   merged.stats.totalTimeSec = Math.max(0, merged.stats.totalTimeSec)
   merged.stats.paladyumDroppedThisRun = Math.max(0, Math.floor(merged.stats.paladyumDroppedThisRun))
+
+  // Progressive unlocks. MIGRATION: an incoming save without `unlocks` predates
+  // the system, so grant everything (existing players lose nothing) and treat the
+  // current run as the only unfinished one.
+  // Note: the check is on the INPUT (not on `merged`, where base defaults fill it in).
+  const inputUnlocks = (input as any).unlocks
+  const rawUnlocks = (merged as any).unlocks
+  if (!inputUnlocks || typeof inputUnlocks !== 'object' || !rawUnlocks || typeof rawUnlocks !== 'object') {
+    const all = allUnlockIds().map(serializeUnlock)
+    const uniq = Array.from(new Set([...ALWAYS_UNLOCKED.map(serializeUnlock), ...all]))
+    merged.unlocks = { granted: uniq, seen: [...uniq] }
+    merged.stats.runsCompleted = Math.max((merged.stats.runsCount ?? 0) - 1, 0)
+  } else {
+    const asStrings = (v: unknown): string[] =>
+      Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+    const grantedRaw = asStrings((rawUnlocks as any).granted)
+    const seenRaw = asStrings((rawUnlocks as any).seen)
+    const always = ALWAYS_UNLOCKED.map(serializeUnlock)
+    const granted = Array.from(new Set([...always, ...grantedRaw]))
+    const seen = Array.from(new Set(seenRaw.filter((k) => granted.includes(k))))
+    merged.unlocks = { granted, seen }
+  }
 
   // Meta upgrades: fill missing, clamp, and ensure run upgrades never start below meta.
   if (!(merged as any).towerMetaUpgrades || typeof (merged as any).towerMetaUpgrades !== 'object') {
@@ -139,6 +175,13 @@ export function rehydrateImportedState(config: GameConfig, input: GameState, now
   merged.settings.audioMaster = typeof am === 'number' && Number.isFinite(am) ? Math.max(0, Math.min(1, am)) : base.settings.audioMaster
   const muted = (merged.settings as any).audioMuted
   ;(merged.settings as any).audioMuted = typeof muted === 'boolean' ? muted : base.settings.audioMuted
+
+  // Speed + auto-next-wave settings (added later; defaults fill in for old saves).
+  const gsRaw: unknown = merged.settings.gameSpeed
+  merged.settings.gameSpeed = gsRaw === 1 || gsRaw === 2 || gsRaw === 3 || gsRaw === 4 ? gsRaw : base.settings.gameSpeed
+  const anwRaw: unknown = merged.settings.autoNextWave
+  merged.settings.autoNextWave =
+    anwRaw === 'off' || anwRaw === 'slow' || anwRaw === 'fast' || anwRaw === 'instant' ? anwRaw : base.settings.autoNextWave
 
   // Legacy compatibility: if older saves had towerLevel, map it to damageLevel.
   const anyMerged = merged as unknown as { towerLevel?: number }
@@ -305,6 +348,11 @@ export function buildSaveSnapshot(config: GameConfig, state: GameState, nowUTC: 
     prestigePoints: typeof state.prestigePoints === 'number' && Number.isFinite(state.prestigePoints) ? Math.max(0, Math.floor(state.prestigePoints)) : 0,
     settings: { ...state.settings },
     stats: { ...state.stats },
+
+    unlocks: {
+      granted: [...(state.unlocks?.granted ?? [])],
+      seen: [...(state.unlocks?.seen ?? [])],
+    },
 
     skills: {
       ...(state.skills as any),

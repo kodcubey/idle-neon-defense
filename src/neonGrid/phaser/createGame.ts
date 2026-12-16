@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import type { GameConfig, GameState, RunSummary, WaveReport } from '../types'
+import type { GameConfig, GameSpeed, GameState, RunSummary, WaveReport } from '../types'
 import { SimEngine, type SimCallbacks, type SimPublic } from '../sim/SimEngine'
 import { createNewState } from '../persistence/save'
 import {
@@ -17,6 +17,7 @@ import {
   tryUnlockModuleSlot,
 } from '../sim/actions'
 import type { SkillId } from '../skills/skills'
+import { applyUnlockRules, evaluateUnlocks, type UnlockRule } from '../sim/unlocks'
 import { BootScene } from './scenes/BootScene'
 import { GameScene } from './scenes/GameScene'
 
@@ -25,7 +26,7 @@ export type NeonGridGame = {
   setSnapshot: (s: GameState, mode?: 'soft' | 'hard') => void
   setPaused: (p: boolean) => void
   isPaused: () => boolean
-  setTimeScale: (s: 1 | 2 | 3) => void
+  setTimeScale: (s: GameSpeed) => void
 
   continueNextWave: () => void
 
@@ -70,6 +71,9 @@ export function createGame(args: {
   onWaveComplete: (r: WaveReport) => void
   onStateChanged: (s: GameState) => void
   onGameOver: (s: RunSummary) => void
+  onBossWave?: (info: { wave: number; name: string }) => void
+  // Called with the labels of unlocks granted mid-run (wave-complete rules).
+  onUnlocksGranted?: (labels: string[]) => void
 }): NeonGridGame {
   const cfg = args.config
 
@@ -83,14 +87,48 @@ export function createGame(args: {
   // and apply them once the engine is ready.
   let pendingSnapshot: GameState = { ...args.initialState }
   let pendingPaused: boolean | null = null
-  let pendingTimeScale: 1 | 2 | 3 | null = null
+  // Startup: seed the pending time scale from the saved speed setting, so it is
+  // applied through the same path as explicit speed changes.
+  const initialSpeed: GameSpeed = args.initialState.settings.gameSpeed
+  let pendingTimeScale: GameSpeed | null = initialSpeed === 1 || initialSpeed === 2 || initialSpeed === 3 || initialSpeed === 4 ? initialSpeed : 1
 
   let lastPaused: boolean | null = null
 
+  // Evaluate unlock rules against the current state and persist any new grants.
+  // Returns the rules that were newly applied.
+  function grantSatisfiedUnlocks(): UnlockRule[] {
+    const s = currentState()
+    const newly = evaluateUnlocks(s)
+    if (newly.length === 0) return newly
+    applyState(applyUnlockRules(s, newly), 'soft')
+    return newly
+  }
+
+  // Run end: lifetime stats + unlock rules, then report to the UI.
+  function handleGameOver(summary: RunSummary) {
+    const s = currentState()
+    const endedWave = Math.max(1, Math.floor(summary.endedAtWave))
+
+    const next: GameState = structuredClone(s)
+    next.stats.runsCompleted = Math.max(0, Math.floor(next.stats.runsCompleted ?? 0) + 1)
+    next.stats.bestWave = Math.max(Math.max(1, Math.floor(next.stats.bestWave ?? 1)), endedWave)
+
+    const newly = evaluateUnlocks(next)
+    applyState(applyUnlockRules(next, newly), 'soft')
+
+    args.onGameOver({ ...summary, newUnlocks: newly.map((r) => ({ label: r.label })) })
+  }
+
   const callbacks = {
-    onWaveComplete: args.onWaveComplete,
+    onWaveComplete: (report: WaveReport) => {
+      // bestWave-based unlock rules are checked after every completed wave.
+      const newly = grantSatisfiedUnlocks()
+      args.onWaveComplete(report)
+      if (newly.length > 0) args.onUnlocksGranted?.(newly.map((r) => r.label))
+    },
     onStateChanged: args.onStateChanged,
-    onGameOver: args.onGameOver,
+    onGameOver: handleGameOver,
+    onBossWave: args.onBossWave,
   } satisfies SimCallbacks
 
   const phaserConfig: Phaser.Types.Core.GameConfig = {
@@ -234,6 +272,15 @@ export function createGame(args: {
       const prev = currentState()
       const s = createNewState(cfg, Date.now())
       s.stats.runsCount = (prev.stats.runsCount ?? 0) + 1
+      // Lifetime stats carry over (totalTimeSec intentionally does NOT: it is run time).
+      s.stats.bestWave = Math.max(1, Math.floor(prev.stats?.bestWave ?? 1))
+      s.stats.runsCompleted = Math.max(0, Math.floor(prev.stats?.runsCompleted ?? 0))
+
+      // Progressive unlocks persist across runs.
+      s.unlocks = {
+        granted: [...(prev.unlocks?.granted ?? [])],
+        seen: [...(prev.unlocks?.seen ?? [])],
+      }
 
       // Meta / persistent fields across runs.
       s.points = prev.points
